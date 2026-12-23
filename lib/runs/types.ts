@@ -13,6 +13,27 @@ export interface Run {
   status: RunStatus;
 }
 
+export interface Step {
+  id: string;
+  name: string;
+  /** Observation type, e.g. GENERATION, TOOL, SPAN */
+  type: string;
+  /** ISO 8601 */
+  startTime: string;
+  durationMs: number | null;
+  model: string | null;
+  provider: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+  isError: boolean;
+}
+
+export interface RunDetail extends Run {
+  /** In start order; `stepCount` long */
+  steps: Step[];
+}
+
 export interface RunsPage {
   /** Newest first */
   runs: Run[];
@@ -22,5 +43,5 @@ export interface RunsPage {
 
 export interface DataSource {
   getRuns(limit: number, cursor?: string): Promise<RunsPage>;
-  getRun(id: string): Promise<Run | null>;
+  getRun(id: string): Promise<RunDetail | null>;
 }

@@ -1,6 +1,6 @@
 # Agent Ops Console
 
-A table of recent agent runs at `/runs`, read from Langfuse.
+A table of recent agent runs at `/runs`, and a step timeline for each at `/runs/[id]`, read from Langfuse.
 
 ## Setup
 
@@ -24,7 +24,7 @@ The page reads runs only through `DataSource`, defined in [`lib/runs/types.ts`](
 ```ts
 interface DataSource {
   getRuns(limit: number, cursor?: string): Promise<RunsPage>; // { runs, nextCursor }
-  getRun(id: string): Promise<Run | null>;                    // null if not found
+  getRun(id: string): Promise<RunDetail | null>;              // Run plus steps, or null
 }
 ```
 
@@ -35,10 +35,24 @@ interface DataSource {
 | `id` | `string` | Trace ID |
 | `agentName` | `string` | Trace name, else root observation name, else `(unnamed)` |
 | `startTime` | `string` (ISO 8601) | Earliest observation start |
-| `durationMs` | `number \| null` | Latest end minus earliest start. `null` while running or with no end times |
+| `durationMs` | `number \| null` | Latest end minus earliest start, but at least the longest step. `null` while running or with no end times |
 | `totalCostUsd` | `number \| null` | Sum of observation costs. `null` if none reports a cost |
 | `stepCount` | `number` | Number of observations, not counting a single root that wraps the others |
 | `status` | `"success" \| "error" \| "running"` | `error` if any observation has level `ERROR`, else `running` if a root has no end time, else `success` |
+
+`RunDetail` adds `steps`, one per counted observation, in start order:
+
+| `Step` field | How the Langfuse source derives it |
+| --- | --- |
+| `id`, `name`, `type`, `startTime` | From the observation |
+| `durationMs` | `metadata.latency_ms` if it is a number, else end minus start |
+| `model` | Observation model |
+| `provider` | `metadata.provider` |
+| `inputTokens`, `outputTokens` | `usageDetails.input` and `usageDetails.output` |
+| `costUsd` | Observation total cost |
+| `isError` | Level is `ERROR` |
+
+Missing values are `null`. Set `latency_ms` and `provider` in your instrumentation to fill those columns accurately.
 
 The Langfuse source ([`lib/runs/langfuse-source.ts`](lib/runs/langfuse-source.ts)) uses the v2 observations API, which needs Langfuse Cloud or a self-hosted v4 or later.
 

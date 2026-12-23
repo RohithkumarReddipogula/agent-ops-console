@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LangfuseDataSource, type ObservationsQuery } from "./langfuse-source.ts";
-import { toRun, type TraceObservation } from "./mapping.ts";
+import { toRun, toRunDetail, type TraceObservation } from "./mapping.ts";
 
 function obs(overrides: Partial<TraceObservation> = {}): TraceObservation {
   return {
+    id: "o1",
     traceId: "t1",
     parentObservationId: "root",
     type: "SPAN",
@@ -81,6 +82,7 @@ function fakeApi(all: TraceObservation[]) {
         : undefined;
       const matching = all
         .filter((o) => !ids || ids.includes(o.traceId!))
+        .filter((o) => !query.traceId || o.traceId === query.traceId)
         .filter((o) => !query.toStartTime || o.startTime < query.toStartTime)
         .sort((a, b) => b.startTime.localeCompare(a.startTime));
       const from = Number(query.cursor ?? 0);
@@ -139,4 +141,76 @@ test("getRun returns null for an unknown trace", async () => {
     getMany: async () => ({ data: [], meta: {} }),
   });
   assert.equal(await source.getRun("nope"), null);
+});
+
+const generation = obs({
+  id: "gen",
+  type: "GENERATION",
+  name: "llm",
+  startTime: "2026-01-01T00:00:02.000Z",
+  endTime: "2026-01-01T00:00:02.000Z",
+  model: "some/model",
+  totalCost: 0.001,
+  usageDetails: { input: 120, output: 30, cache_read_input_tokens: 100 },
+  metadata: { provider: "Azure", latency_ms: 1050.5 },
+});
+
+test("maps a generation to a step", () => {
+  const [step] = toRunDetail("t1", [generation]).steps;
+  assert.deepEqual(step, {
+    id: "gen",
+    name: "llm",
+    type: "GENERATION",
+    startTime: "2026-01-01T00:00:02.000Z",
+    durationMs: 1050.5,
+    model: "some/model",
+    provider: "Azure",
+    inputTokens: 120,
+    outputTokens: 30,
+    costUsd: 0.001,
+    isError: false,
+  });
+});
+
+test("a step with nothing optional reports nulls and timestamp duration", () => {
+  const [step] = toRunDetail("t1", [
+    obs({ type: "TOOL", name: null, model: "", level: "ERROR" }),
+  ]).steps;
+  assert.equal(step.name, "(unnamed)");
+  assert.equal(step.durationMs, 1000);
+  assert.equal(step.model, null);
+  assert.equal(step.provider, null);
+  assert.equal(step.inputTokens, null);
+  assert.equal(step.outputTokens, null);
+  assert.equal(step.costUsd, null);
+  assert.equal(step.isError, true);
+});
+
+test("ignores unusable latency metadata, and unfinished steps have none", () => {
+  const [bad, unfinished] = toRunDetail("t1", [
+    obs({ metadata: { latency_ms: "fast" } }),
+    obs({ startTime: "2026-01-01T00:00:03.000Z", endTime: null }),
+  ]).steps;
+  assert.equal(bad.durationMs, 1000);
+  assert.equal(unfinished.durationMs, null);
+});
+
+test("steps are in start order, without the wrapping root", () => {
+  const early = obs({ id: "early" });
+  const detail = toRunDetail("t1", [generation, root, early]);
+  assert.deepEqual(detail.steps.map((s) => s.id), ["early", "gen"]);
+  assert.equal(detail.stepCount, detail.steps.length);
+});
+
+test("a run is never shorter than its longest step", () => {
+  assert.equal(toRun("t1", [generation]).durationMs, 1050.5);
+});
+
+test("getRun returns the run with its steps", async () => {
+  const source = new LangfuseDataSource(
+    fakeApi([generation, root, obs({ traceId: "other" })]),
+  );
+  const run = await source.getRun("t1");
+  assert.equal(run?.agentName, "support-agent");
+  assert.deepEqual(run?.steps.map((s) => s.id), ["gen"]);
 });

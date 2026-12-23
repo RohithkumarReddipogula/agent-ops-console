@@ -1,5 +1,5 @@
-import { toRun, type TraceObservation } from "./mapping.ts";
-import type { DataSource, Run, RunsPage } from "./types.ts";
+import { toRun, toRunDetail, type TraceObservation } from "./mapping.ts";
+import type { DataSource, Run, RunDetail, RunsPage } from "./types.ts";
 
 export interface ObservationsQuery {
   fields: string;
@@ -18,7 +18,7 @@ export interface ObservationsApi {
   }>;
 }
 
-const FIELDS = "core,basic,usage,trace_context";
+const FIELDS = "core,basic,usage,model,metadata,trace_context";
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 20;
 const MAX_RUNS = 100;
@@ -104,9 +104,9 @@ export class LangfuseDataSource implements DataSource {
     throw new Error(`Gave up listing runs after ${MAX_PAGES} pages`);
   }
 
-  async getRun(id: string): Promise<Run | null> {
+  async getRun(id: string): Promise<RunDetail | null> {
     const observations = await this.getAll({ traceId: id });
-    return observations.length ? toRun(id, observations) : null;
+    return observations.length ? toRunDetail(id, observations) : null;
   }
 
   private async getAll(

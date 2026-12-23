@@ -1,8 +1,14 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { getDataSource, type RunStatus } from "@/lib/runs";
-import { formatCost, formatDuration, formatStartTime } from "./format";
+import { getDataSource, type Run } from "@/lib/runs";
+import {
+  formatCost,
+  formatDuration,
+  formatStartTime,
+  statusColor,
+} from "./format";
 import { RunsTable, TableMessage } from "./table";
 
 export const metadata: Metadata = { title: "Runs" };
@@ -26,12 +32,6 @@ export default function RunsPage() {
   );
 }
 
-const statusColor: Record<RunStatus, string> = {
-  success: "text-green-700 dark:text-green-400",
-  error: "text-red-700 dark:text-red-400",
-  running: "text-amber-700 dark:text-amber-400",
-};
-
 async function RunRows() {
   // Fetch per request, never at build time.
   await connection();
@@ -44,27 +44,37 @@ async function RunRows() {
           No runs yet. Traces sent to Langfuse will appear here.
         </TableMessage>
       ) : (
-        runs.map((run) => (
-          <tr key={run.id}>
-            <td className="py-3 pr-4 font-medium">{run.agentName}</td>
-            <td className="py-3 pr-4 whitespace-nowrap">
-              <time dateTime={run.startTime}>
-                {formatStartTime(run.startTime)}
-              </time>
-            </td>
-            <td className="py-3 pr-4 text-right">
-              {formatDuration(run.durationMs)}
-            </td>
-            <td className="py-3 pr-4 text-right">
-              {formatCost(run.totalCostUsd)}
-            </td>
-            <td className="py-3 pr-4 text-right">{run.stepCount}</td>
-            <td className={`py-3 capitalize ${statusColor[run.status]}`}>
-              {run.status}
-            </td>
-          </tr>
-        ))
+        runs.map((run) => <RunRow key={run.id} run={run} />)
       )}
     </RunsTable>
+  );
+}
+
+function RunRow({ run }: { run: Run }) {
+  const href = `/runs/${encodeURIComponent(run.id)}`;
+  // Every cell links, so the whole row is clickable; only the first is tabbable.
+  const cell = (content: React.ReactNode, className = "", first = false) => (
+    <td className="p-0">
+      <Link
+        href={href}
+        tabIndex={first ? undefined : -1}
+        className={`block py-3 pr-4 whitespace-nowrap ${className}`}
+      >
+        {content}
+      </Link>
+    </td>
+  );
+
+  return (
+    <tr className="hover:bg-foreground/5">
+      {cell(run.agentName, "font-medium underline underline-offset-4", true)}
+      {cell(
+        <time dateTime={run.startTime}>{formatStartTime(run.startTime)}</time>,
+      )}
+      {cell(formatDuration(run.durationMs), "text-right")}
+      {cell(formatCost(run.totalCostUsd), "text-right")}
+      {cell(run.stepCount, "text-right")}
+      {cell(run.status, `capitalize ${statusColor[run.status]}`)}
+    </tr>
   );
 }

@@ -3,7 +3,14 @@ import { LangfuseClient } from "@langfuse/client";
 import { LangfuseDataSource } from "./langfuse-source";
 import type { DataSource } from "./types";
 
-export type { DataSource, Run, RunsPage, RunStatus } from "./types";
+export type {
+  DataSource,
+  Run,
+  RunDetail,
+  RunsPage,
+  RunStatus,
+  Step,
+} from "./types";
 
 export function getDataSource(): DataSource {
   const kind = process.env.DATA_SOURCE || "langfuse";
