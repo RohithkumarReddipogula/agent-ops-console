@@ -1,3 +1,59 @@
+# Agent Ops Console
+
+A table of recent agent runs at `/runs`, read from Langfuse.
+
+## Setup
+
+Requires Node.js 22.18 or later. Create `.env.local`, which git ignores:
+
+```bash
+LANGFUSE_SECRET_KEY=sk-lf-...
+LANGFUSE_PUBLIC_KEY=pk-lf-...
+LANGFUSE_BASE_URL=https://cloud.langfuse.com  # the URL of your Langfuse region or instance
+DATA_SOURCE=langfuse                          # default if unset
+```
+
+Then run `npm install` and `npm run dev`, and open http://localhost:3000/runs. `npm test` runs the data layer tests without calling Langfuse.
+
+The page has no authentication. Anyone who can reach the server can see the runs.
+
+## Data source interface
+
+The page reads runs only through `DataSource`, defined in [`lib/runs/types.ts`](lib/runs/types.ts):
+
+```ts
+interface DataSource {
+  getRuns(limit: number, cursor?: string): Promise<RunsPage>; // { runs, nextCursor }
+  getRun(id: string): Promise<Run | null>;                    // null if not found
+}
+```
+
+`getRuns` returns runs newest first. `cursor` is an opaque string taken from the previous page's `nextCursor`, which is `null` on the last page.
+
+| `Run` field | Type | How the Langfuse source derives it |
+| --- | --- | --- |
+| `id` | `string` | Trace ID |
+| `agentName` | `string` | Trace name, else root observation name, else `(unnamed)` |
+| `startTime` | `string` (ISO 8601) | Earliest observation start |
+| `durationMs` | `number \| null` | Latest end minus earliest start. `null` while running or with no end times |
+| `totalCostUsd` | `number \| null` | Sum of observation costs. `null` if none reports a cost |
+| `stepCount` | `number` | Number of observations, not counting a single root that wraps the others |
+| `status` | `"success" \| "error" \| "running"` | `error` if any observation has level `ERROR`, else `running` if a root has no end time, else `success` |
+
+The Langfuse source ([`lib/runs/langfuse-source.ts`](lib/runs/langfuse-source.ts)) uses the v2 observations API, which needs Langfuse Cloud or a self-hosted v4 or later.
+
+## Pointing it at a different agent
+
+The console shows every trace in the Langfuse project that its keys belong to. It has no per-agent setting or filter.
+
+- **The agent logs to another Langfuse project:** put that project's keys and base URL in `.env.local`, then restart the server.
+- **Several agents log to one project:** they all appear in the same table. Give each a distinct trace name in its instrumentation so the Agent column tells them apart.
+- **The agent does not log to Langfuse:** write a class that implements `DataSource`, return it from `getDataSource()` in [`lib/runs/index.ts`](lib/runs/index.ts) for a new `DATA_SOURCE` value, and set that value. The page needs no changes.
+
+Only `langfuse` is implemented today. A synthetic source is planned, and any other `DATA_SOURCE` value raises an error.
+
+---
+
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started
