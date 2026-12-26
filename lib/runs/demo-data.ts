@@ -35,6 +35,8 @@ interface DemoRun {
   agent: string;
   /** When in the day so far the call started, from 0 (midnight) to 1 (now) */
   at: number;
+  /** Multiplies every step's cost, so that similar calls don't cost the same */
+  costScale: number;
   steps: DemoStep[];
 }
 
@@ -108,6 +110,7 @@ export const demoRuns: DemoRun[] = [
     id: "demo-run-booking",
     agent: RECEPTION,
     at: 0.08,
+    costScale: 1.04,
     steps: [
       ...turn("Hi, I'd like to book a check-up.", "Of course. Which day suits you?"),
       stt("Next Tuesday morning, if possible."),
@@ -124,12 +127,14 @@ export const demoRuns: DemoRun[] = [
     id: "demo-run-opening-hours",
     agent: RECEPTION,
     at: 0.17,
+    costScale: 0.93,
     steps: turn("Are you open on Friday afternoon?", "Yes, until 4 pm on Fridays.", 540),
   },
   {
     id: "demo-run-take-message",
     agent: RECEPTION,
     at: 0.29,
+    costScale: 1.11,
     steps: [
       ...turn("Can someone call me about my repeat prescription?", "I can take a message. What name should I put?"),
       stt("Alex Example."),
@@ -147,6 +152,7 @@ export const demoRuns: DemoRun[] = [
     id: "demo-run-reschedule",
     agent: RECEPTION,
     at: 0.38,
+    costScale: 0.97,
     steps: [
       ...turn("I need to move my appointment.", "Sure. What would you like to move it to?"),
       stt("Thursday afternoon."),
@@ -163,6 +169,7 @@ export const demoRuns: DemoRun[] = [
     id: "demo-run-handover-human",
     agent: RECEPTION,
     at: 0.49,
+    costScale: 1.07,
     steps: [
       ...turn("I have a question about a referral letter.", "I can help with that. What would you like to know?"),
       stt("Actually, can I just speak to a person?"),
@@ -175,6 +182,7 @@ export const demoRuns: DemoRun[] = [
     id: "demo-run-invoice",
     agent: BILLING,
     at: 0.57,
+    costScale: 0.9,
     steps: [
       ...turn("What is this charge on my invoice?", "Let me look that up."),
       tool("lookup_invoice", { invoice: "DEMO-1042" }, "One consultation fee", 640),
@@ -186,6 +194,7 @@ export const demoRuns: DemoRun[] = [
     id: "demo-run-failed",
     agent: RECEPTION,
     at: 0.66,
+    costScale: 1.02,
     steps: [
       ...turn("I'd like to cancel tomorrow's appointment.", "One moment while I find it."),
       {
@@ -199,6 +208,7 @@ export const demoRuns: DemoRun[] = [
     id: "demo-run-over-budget",
     agent: BILLING,
     at: 0.74,
+    costScale: 1.05,
     steps: [
       stt("I want to go through every invoice from this year.", 610),
       tool("lookup_invoice", { year: "all" }, "38 invoices", 2100),
@@ -214,6 +224,7 @@ export const demoRuns: DemoRun[] = [
     id: "demo-run-handover-crisis",
     agent: RECEPTION,
     at: 0.83,
+    costScale: 0.95,
     steps: [
       stt("My chest really hurts and I can't breathe properly.", 450),
       handover("crisis"),
@@ -225,6 +236,7 @@ export const demoRuns: DemoRun[] = [
     id: "demo-run-directions",
     agent: RECEPTION,
     at: 0.93,
+    costScale: 1.13,
     steps: turn("Is there parking at the practice?", "Yes, behind the building.", 590),
   },
 ];
@@ -247,7 +259,7 @@ export function demoTrace(run: DemoRun, start: number): TraceObservation[] {
       level: step.error ? "ERROR" : "DEFAULT",
       startTime: iso(begin),
       endTime: iso(clock),
-      totalCost: step.cost ?? null,
+      totalCost: step.cost === undefined ? null : step.cost * run.costScale,
       model: step.model ?? null,
       usageDetails: step.tokens && {
         input: step.tokens[0],

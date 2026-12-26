@@ -90,6 +90,13 @@ test("exactly one agent is over budget", async () => {
   );
 });
 
+test("no two runs cost the same", async () => {
+  const { runs } = await demo().getRuns(50);
+  // Compared at the four decimals the console shows.
+  const costs = new Set(runs.map((r) => r.totalCostUsd!.toFixed(4)));
+  assert.equal(costs.size, runs.length);
+});
+
 test("every run has steps with timings that add up", async () => {
   const source = demo();
   for (const run of (await source.getRuns(50)).runs) {
