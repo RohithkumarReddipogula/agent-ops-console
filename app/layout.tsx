@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Suspense } from "react";
+import { AlertBanner } from "./alert-banner";
 import { DemoBanner } from "./demo-banner";
 import "./globals.css";
 
@@ -28,6 +29,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full flex flex-col">
         <Suspense fallback={null}>
           <DemoBanner />
+        </Suspense>
+        <Suspense fallback={null}>
+          <AlertBanner />
         </Suspense>
         {children}
       </body>
