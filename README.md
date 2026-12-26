@@ -13,7 +13,7 @@ LANGFUSE_BASE_URL=https://cloud.langfuse.com  # the URL of your Langfuse region 
 DATA_SOURCE=langfuse                          # or demo; see Demo mode
 ```
 
-Then run `npm install` and `npm run dev`, and open http://localhost:3000/runs. `npm test` runs the data layer, demo, spend and review tests without calling Langfuse.
+Then run `npm install` and `npm run dev`, and open http://localhost:3000, which redirects to `/runs`. `npm test` runs the data layer, demo, spend and review tests without calling Langfuse.
 
 The console has no authentication. Anyone who can reach the server can see the runs, and can record review decisions under any name.
 
