@@ -1,3 +1,4 @@
+import { callOutcomes } from "./outcome.ts";
 import type { Run, RunDetail, RunStatus, Step } from "./types.ts";
 
 /** The fields of a Langfuse v2 observation that a Run is derived from. */
@@ -138,5 +139,9 @@ export function toRun(id: string, observations: TraceObservation[]): Run {
     totalCostUsd: costs.length ? costs.reduce((sum, c) => sum + c, 0) : null,
     stepCount: stepObservations(sorted).length,
     status,
+    // Keyed by this run's id, whatever the observations carry.
+    outcome:
+      callOutcomes(sorted.map((o) => ({ ...o, traceId: id })))[0]?.outcome ??
+      null,
   };
 }

@@ -5,6 +5,7 @@ const columns = [
   { label: "Cost", numeric: true },
   { label: "Steps", numeric: true },
   { label: "Status" },
+  { label: "Outcome" },
 ];
 
 export function RunsTable({ children }: { children: React.ReactNode }) {

@@ -4,6 +4,7 @@
  * real traces.
  */
 import type { TraceObservation } from "./mapping.ts";
+import type { Outcome } from "./types.ts";
 
 const RECEPTION = "demo-reception";
 const BILLING = "demo-billing";
@@ -28,12 +29,18 @@ interface DemoStep {
   output?: unknown;
   reason?: string;
   error?: boolean;
+  outcome?: Outcome;
 }
 
-interface DemoRun {
+export interface DemoRun {
   id: string;
   agent: string;
-  /** When in the day so far the call started, from 0 (midnight) to 1 (now) */
+  /** 0 or unset is today */
+  daysAgo?: number;
+  /**
+   * When the call started, from 0 to 1: of today so far, or of a whole
+   * earlier day
+   */
   at: number;
   /** Multiplies every step's cost, so that similar calls don't cost the same */
   costScale: number;
@@ -98,6 +105,14 @@ const handover = (reason: string): DemoStep => ({
   reason,
 });
 
+const ended = (outcome: Outcome): DemoStep => ({
+  name: "outcome",
+  type: "SPAN",
+  ms: 5,
+  pauseMs: 400,
+  outcome,
+});
+
 /** A caller turn and the agent's spoken reply. */
 const turn = (caller: string, agent: string, ms?: number): DemoStep[] => [
   stt(caller),
@@ -105,7 +120,7 @@ const turn = (caller: string, agent: string, ms?: number): DemoStep[] => [
   tts(),
 ];
 
-export const demoRuns: DemoRun[] = [
+const handWritten: DemoRun[] = [
   {
     id: "demo-run-booking",
     agent: RECEPTION,
@@ -241,6 +256,151 @@ export const demoRuns: DemoRun[] = [
   },
 ];
 
+/** How each hand-written call ended. */
+const handWrittenOutcomes: Record<string, Outcome> = {
+  "demo-run-booking": "booked",
+  "demo-run-opening-hours": "info_given",
+  "demo-run-take-message": "message_taken",
+  "demo-run-reschedule": "booked",
+  "demo-run-handover-human": "handover",
+  "demo-run-invoice": "info_given",
+  "demo-run-failed": "abandoned",
+  "demo-run-over-budget": "info_given",
+  "demo-run-handover-crisis": "handover",
+  "demo-run-directions": "info_given",
+};
+
+/** One plausible call per outcome, for filling in the other days. */
+function sampleSteps(outcome: Outcome, n: number): DemoStep[] {
+  switch (outcome) {
+    case "booked":
+      return [
+        ...turn("I'd like an appointment, please.", "Which day suits you?"),
+        stt("Wednesday, if you can."),
+        tool("find_slots", { day: "Wednesday" }, "10:00, 15:20", 390),
+        llm("I have 10:00 or 15:20.", 700),
+        tts(),
+        stt("10 is good."),
+        tool("book_appointment", { slot: "Wednesday 10:00" }, "Booked", 500),
+        llm("Done. See you Wednesday at 10.", 620),
+        tts(),
+      ];
+    case "cancelled":
+      return [
+        ...turn("I need to cancel my appointment.", "Let me find it."),
+        tool("cancel_appointment", { day: "Friday" }, "Cancelled", 430),
+        llm("Your Friday appointment is cancelled.", 640),
+        tts(),
+      ];
+    case "message_taken":
+      return [
+        ...turn("Could someone ring me about my results?", "I'll take a message. Your name?"),
+        stt("Sam Sample."),
+        tool(
+          "take_message",
+          { name: "Sam Sample", message: "Call back about results" },
+          "Message saved for staff",
+          300,
+        ),
+        llm("I've passed that on.", 660),
+        tts(),
+      ];
+    case "info_given":
+      return turn("What are your opening hours?", "Weekdays from 8, Fridays until 4.", 560);
+    case "handover": {
+      // Mostly callers asking for a person, sometimes not being understood.
+      const unclear = n % 3 === 2;
+      return [
+        ...turn("It's about a form I was sent.", "What would you like to know?"),
+        stt(unclear ? "(unintelligible)" : "Can I talk to a person, please?"),
+        handover(unclear ? "handover_strikes" : "human_request"),
+        llm("I'm putting you through now.", 540),
+        tts(),
+      ];
+    }
+    case "abandoned":
+      return [
+        ...turn("Do you have anything this week?", "I have Thursday at 11:40."),
+        stt("Hm, I'll call back."),
+      ];
+    case "error":
+      return [
+        stt("Hello, I'm calling about an appointment."),
+        { ...llm("", 6000, [1450, 0], 0.0003), error: true },
+      ];
+  }
+}
+
+/** Calls per outcome on one day; outcomes left out had none. */
+type Mix = Partial<Record<Outcome, number>>;
+
+const mix = (
+  booked: number,
+  cancelled: number,
+  message_taken: number,
+  info_given: number,
+  handover: number,
+  abandoned: number,
+  error = 0,
+): Mix => ({ booked, cancelled, message_taken, info_given, handover, abandoned, error });
+
+/**
+ * Indexed by days ago. A steady mix for ten days, then handovers climb over the
+ * last three days and today, so that the outcomes view has something to show.
+ * Today's entry comes on top of the hand-written calls.
+ */
+const dailyMix: Mix[] = [
+  mix(1, 0, 0, 0, 5, 0),
+  mix(3, 1, 1, 2, 6, 1, 1),
+  mix(3, 1, 2, 3, 4, 1),
+  mix(4, 1, 2, 3, 3, 1),
+  mix(4, 1, 2, 4, 1, 1),
+  mix(4, 2, 2, 3, 1, 1),
+  mix(5, 1, 2, 3, 1, 1),
+  mix(5, 1, 2, 3, 1, 1),
+  mix(4, 1, 1, 4, 1, 2),
+  mix(5, 1, 2, 3, 0, 1),
+  mix(4, 1, 2, 3, 1, 1, 1),
+  mix(5, 2, 1, 3, 1, 1),
+  mix(4, 1, 2, 4, 1, 1),
+  mix(5, 1, 2, 3, 1, 1),
+];
+
+function sampleDay(counts: Mix, daysAgo: number): DemoRun[] {
+  const pending = Object.entries(counts).flatMap(([outcome, count]) =>
+    Array<Outcome>(count).fill(outcome as Outcome),
+  );
+  // Shuffle the same way every time, so that one outcome's calls aren't all in
+  // a row.
+  const key = (i: number) => (i * 0.618) % 1;
+  const outcomes = pending
+    .map((outcome, i) => [key(i), outcome] as const)
+    .sort(([a], [b]) => a - b)
+    .map(([, outcome]) => outcome);
+  return outcomes.map((outcome, i) => {
+    const n = daysAgo * 20 + i;
+    const slot = (i + 0.5) / outcomes.length;
+    return {
+      id: `demo-day-${daysAgo}-call-${i + 1}`,
+      agent: RECEPTION,
+      daysAgo,
+      // Office hours on earlier days; spread over today so far.
+      at: daysAgo === 0 ? slot : 0.33 + 0.42 * slot,
+      // Spread by the golden ratio, so that neighbours don't cost the same.
+      costScale: 0.8 + 0.45 * ((n * 0.618) % 1),
+      steps: [...sampleSteps(outcome, n), ended(outcome)],
+    };
+  });
+}
+
+export const demoRuns: DemoRun[] = [
+  ...handWritten.map((run) => ({
+    ...run,
+    steps: [...run.steps, ended(handWrittenOutcomes[run.id])],
+  })),
+  ...dailyMix.flatMap(sampleDay),
+];
+
 /** The observations of one demo call that started at `start` (epoch ms). */
 export function demoTrace(run: DemoRun, start: number): TraceObservation[] {
   const iso = (ms: number) => new Date(ms).toISOString();
@@ -265,7 +425,11 @@ export function demoTrace(run: DemoRun, start: number): TraceObservation[] {
         input: step.tokens[0],
         output: step.tokens[1],
       },
-      metadata: { provider: step.provider, reason: step.reason },
+      metadata: {
+        provider: step.provider,
+        reason: step.reason,
+        outcome: step.outcome,
+      },
       input: step.input,
       output: step.output,
     };

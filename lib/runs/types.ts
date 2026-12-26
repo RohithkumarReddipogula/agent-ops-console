@@ -1,5 +1,22 @@
 export type RunStatus = "success" | "error" | "running";
 
+/** How a call ended, as the agent labelled it. */
+export type Outcome =
+  | "booked"
+  | "cancelled"
+  | "message_taken"
+  | "info_given"
+  | "handover"
+  | "abandoned"
+  | "error";
+
+export interface CallOutcome {
+  runId: string;
+  /** ISO 8601, when the outcome was recorded: the end of the call */
+  time: string;
+  outcome: Outcome;
+}
+
 export interface Run {
   id: string;
   agentName: string;
@@ -11,6 +28,8 @@ export interface Run {
   totalCostUsd: number | null;
   stepCount: number;
   status: RunStatus;
+  /** null while the call is running, or when none was recorded */
+  outcome: Outcome | null;
 }
 
 export interface Step {
@@ -112,6 +131,11 @@ export interface DataSource {
    * order. Includes runs that started earlier. Never returns a partial list.
    */
   getRunsSince(since: string): Promise<Run[]>;
+  /**
+   * The outcome of every call that recorded one at or after `since`
+   * (ISO 8601), in no particular order. Never returns a partial list.
+   */
+  getOutcomes(since: string): Promise<CallOutcome[]>;
   /**
    * Every run the agent escalated, reviewed or not, newest escalation first.
    * Never returns a partial list.
