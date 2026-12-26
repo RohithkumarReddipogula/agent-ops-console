@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test 'lib/**/*.test.ts'"
+    "test": "node --conditions=react-server --test 'lib/**/*.test.ts'"
   },
   "dependencies": {
     "@langfuse/client": "^6.2.0",
