@@ -4,7 +4,7 @@
 
 The public demo runs on synthetic data; the real deployment reads from Langfuse.
 
-A table of recent agent runs at `/runs`, a step timeline for each at `/runs/[id]`, the daily mix of call outcomes at `/outcomes`, and a review queue of escalated runs at `/review`, read from Langfuse or from built-in [demo data](#demo-mode).
+A table of recent agent runs at `/runs`, a step timeline for each at `/runs/[id]`, the daily mix of call outcomes and their cost at `/outcomes`, and a review queue of escalated runs at `/review`, read from Langfuse or from built-in [demo data](#demo-mode).
 
 ## Setup
 
@@ -27,6 +27,7 @@ Demo mode is on when `DATA_SOURCE=demo`, or when `DATA_SOURCE` is unset and neit
 
 It serves made-up calls built in [`lib/runs/demo-data.ts`](lib/runs/demo-data.ts) and never calls Langfuse. They cover 14 days: a steady mix of outcomes, then handovers rising over the last three days and today. Today has ten hand-written calls, including a failed run and a costly one that puts `demo-billing` over budget, and six more, mostly handovers.
 
+- A few calls from earlier days have no recorded cost.
 - Today's calls are dated between midnight (UTC) and the first page load of the day; earlier days' calls are in office hours.
 - Escalations from before today are already marked reviewed.
 - The runs table shows the newest 50, so older demo calls appear only in the outcomes view and the review queue.
@@ -48,6 +49,7 @@ Each row of the runs table shows how the call ended, and `/outcomes` shows the m
 - **Where it comes from:** praxis-telefon records a span named `outcome` as a call ends, with `metadata.outcome` set to `booked`, `cancelled`, `message_taken`, `info_given`, `handover`, `abandoned` or `error`.
 - A run without that span, or with any other value, shows `—` and is not counted in the chart. That includes calls still running and calls made before the agent recorded outcomes.
 - Days are UTC, and a call counts on the day its outcome was recorded, which is when it ended.
+- **Cost per outcome:** below the daily mix, `/outcomes` shows total spend, calls and cost per call for each outcome over the same 14 days. A call counts with its whole cost. Calls with no recorded cost are left out of all three figures and counted separately. A step that reports no cost adds nothing: praxis-telefon records a cost only for its LLM calls, so speech recognition and synthesis are not included.
 - Outcome is separate from Status: a call with a failed tool step has status `error` but can still end as `abandoned` or `booked`.
 
 ## Alerts
@@ -100,6 +102,7 @@ interface DataSource {
   getRunsSince(since: string): Promise<Run[]>;                // all runs active since then
   getOutcomes(since: string): Promise<CallOutcome[]>;         // one per call that recorded one
   getEscalations(): Promise<Escalation[]>;                    // runs for the review queue
+  getRunCosts(ids: string[]): Promise<Map<string, number | null>>; // whole-run cost by id
   recordDecision(runId: string, decision: ReviewDecision): Promise<void>;
 }
 ```

@@ -1,7 +1,12 @@
 import { AlreadyDecidedError, NotEscalatedError } from "./errors.ts";
 import { ESCALATION_STEPS, isEscalation, toEscalation } from "./escalation.ts";
 import { callOutcomes } from "./outcome.ts";
-import { toRun, toRunDetail, type TraceObservation } from "./mapping.ts";
+import {
+  toRun,
+  toRunDetail,
+  totalCost,
+  type TraceObservation,
+} from "./mapping.ts";
 import type {
   CallOutcome,
   DataSource,
@@ -183,6 +188,21 @@ export class LangfuseDataSource implements DataSource {
       { type: "stringOptions", column: "name", operator: "any of", value: ["outcome"] },
     ]);
     return callOutcomes(await this.getAll({ filter, fromStartTime: since }));
+  }
+
+  async getRunCosts(ids: string[]): Promise<Map<string, number | null>> {
+    const costs = new Map<string, number | null>();
+    for (let i = 0; i < ids.length; i += MAX_RUNS) {
+      // By trace, not by date: a call may have started before the window.
+      const observations = await this.getAll({
+        filter: traceIdFilter(ids.slice(i, i + MAX_RUNS)),
+        fields: "core,usage",
+      });
+      for (const [id, group] of Map.groupBy(observations, (o) => o.traceId!)) {
+        costs.set(id, totalCost(group));
+      }
+    }
+    return costs;
   }
 
   async getEscalations(): Promise<Escalation[]> {

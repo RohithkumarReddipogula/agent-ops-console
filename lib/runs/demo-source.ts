@@ -1,7 +1,12 @@
 import { demoRuns, demoTrace, type DemoRun } from "./demo-data.ts";
 import { AlreadyDecidedError, NotEscalatedError } from "./errors.ts";
 import { toEscalation } from "./escalation.ts";
-import { toRun, toRunDetail, type TraceObservation } from "./mapping.ts";
+import {
+  toRun,
+  toRunDetail,
+  totalCost,
+  type TraceObservation,
+} from "./mapping.ts";
 import { callOutcomes } from "./outcome.ts";
 import type {
   CallOutcome,
@@ -85,6 +90,15 @@ export class DemoDataSource implements DataSource {
     const from = Date.parse(since);
     return callOutcomes([...this.traces.values()].flat()).filter(
       (call) => Date.parse(call.time) >= from,
+    );
+  }
+
+  async getRunCosts(ids: string[]): Promise<Map<string, number | null>> {
+    return new Map(
+      ids.flatMap((id) => {
+        const observations = this.traces.get(id);
+        return observations ? [[id, totalCost(observations)]] : [];
+      }),
     );
   }
 
