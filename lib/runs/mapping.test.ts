@@ -46,9 +46,9 @@ test("derives every field from a trace's observations", () => {
   });
 });
 
-test("names a run from its root over the trace name", () => {
+test("names a run from its trace name over the root's name", () => {
   const run = toRun("t1", [{ ...root, traceName: "billing" }]);
-  assert.equal(run.agentName, "support-agent");
+  assert.equal(run.agentName, "billing");
   assert.equal(run.totalCostUsd, null);
   assert.equal(run.stepCount, 1);
 });
@@ -99,6 +99,11 @@ test("falls back to the trace name without exactly one named root", () => {
   assert.equal(toRun("t1", [step]).agentName, "billing");
   assert.equal(toRun("t1", [step, top, other]).agentName, "billing");
   assert.equal(toRun("t1", [step, { ...top, name: null }]).agentName, "billing");
+});
+
+test("falls back to the root's name, not a step's trace name", () => {
+  const step = obs({ id: "s", traceName: "model-call" });
+  assert.equal(toRun("t1", [step, root]).agentName, "support-agent");
 });
 
 test("never names a run from a step", () => {
