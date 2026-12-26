@@ -1,5 +1,9 @@
 # Agent Ops Console
 
+**Live demo: https://agent-ops-console-production.up.railway.app**
+
+The public demo runs on synthetic data; the real deployment reads from Langfuse.
+
 A table of recent agent runs at `/runs`, a step timeline for each at `/runs/[id]`, and a review queue of escalated runs at `/review`, read from Langfuse or from built-in [demo data](#demo-mode).
 
 ## Setup
