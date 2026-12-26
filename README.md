@@ -17,7 +17,7 @@ LANGFUSE_BASE_URL=https://cloud.langfuse.com  # the URL of your Langfuse region 
 DATA_SOURCE=langfuse                          # or demo; see Demo mode
 ```
 
-Then run `npm install` and `npm run dev`, and open http://localhost:3000, which redirects to `/runs`. `npm test` runs the data layer, demo, spend, outcomes and review tests without calling Langfuse.
+Then run `npm install` and `npm run dev`, and open http://localhost:3000, which redirects to `/runs`. `npm test` runs the data layer, demo, spend, outcomes, alert and review tests without calling Langfuse.
 
 The console has no authentication. Anyone who can reach the server can see the runs, and can record review decisions under any name.
 
@@ -49,6 +49,35 @@ Each row of the runs table shows how the call ended, and `/outcomes` shows the m
 - A run without that span, or with any other value, shows `—` and is not counted in the chart. That includes calls still running and calls made before the agent recorded outcomes.
 - Days are UTC, and a call counts on the day its outcome was recorded, which is when it ended.
 - Outcome is separate from Status: a call with a failed tool step has status `error` but can still end as `abandoned` or `booked`.
+
+## Alerts
+
+Firing alerts are listed at the top of every page. Rules are in [`alerts.config.ts`](alerts.config.ts) and look at the current UTC day:
+
+| Rule | Fires when |
+| --- | --- |
+| `{ kind: "over_budget" }` | An agent has spent more than its [daily budget](#daily-budgets). One alert per agent |
+| `{ kind: "outcome_rate", outcome, above, minCalls }` | `outcome` is more than the share `above` (0 to 1) of the day's calls, once there are at least `minCalls` |
+
+As shipped: any agent over budget, and handovers above 20% of at least 10 calls. Outcome rates cover all agents together, and only calls that [recorded an outcome](#outcomes).
+
+- Pages reuse a check for up to a minute. The banner is part of the shared layout, so reload to update it; moving between pages may not.
+- If a rule can't be evaluated, the banner says so rather than showing nothing.
+
+### Webhook
+
+Set `ALERT_WEBHOOK_URL` to have firing alerts posted to it. Unset, nothing is sent.
+
+```json
+{ "text": "Handover rate is 30% today (3 of 10 calls), above 20%", "kind": "outcome_rate", "day": "2026-03-10", "demo": false }
+```
+
+`text` is what Slack-style incoming webhooks display.
+
+- The server checks when it starts and every five minutes after, whether or not anyone has a page open. This needs a long-running server (`npm start` or `npm run dev`), not a serverless host.
+- Each alert is sent once per day. A failed send is retried at the next check, and redirects count as failures.
+- What was sent is kept in memory: a restart sends firing alerts again, and several server instances each send their own.
+- In demo mode the alerts are about synthetic data: `text` starts with `[demo]` and `demo` is `true`.
 
 ## Review queue
 
