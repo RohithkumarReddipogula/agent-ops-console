@@ -106,8 +106,8 @@ export function OutcomeTable({ days }: { days: DayOutcomes[] }) {
                 <td key={o} className="py-2 pr-4 whitespace-nowrap">
                   {d.counts[o]}
                   {d.total > 0 && (
-                    <span className="ml-1 text-foreground/60">
-                      {percent(d.counts[o], d.total)}
+                    <span className="text-foreground/60">
+                      {` (${percent(d.counts[o], d.total)})`}
                     </span>
                   )}
                 </td>

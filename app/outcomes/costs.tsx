@@ -4,7 +4,7 @@ import {
   type CostTotals,
   type OutcomeCosts,
 } from "@/lib/outcomes/outcome-costs";
-import { getDataSource, type CallOutcome } from "@/lib/runs";
+import { getDataSource, isDemoMode, type CallOutcome } from "@/lib/runs";
 import { OUTCOME_LABELS } from "@/lib/runs/outcome";
 import { formatCost } from "../runs/format";
 
@@ -14,6 +14,11 @@ export function CostSection({ children }: { children: React.ReactNode }) {
       <h2 className="mb-2 font-medium text-foreground/60">
         Cost per outcome, last {OUTCOME_DAYS} days
       </h2>
+      <p className="mb-3 font-medium">
+        {isDemoMode()
+          ? "With real praxis-telefon calls, these figures cover language model calls only: it records no cost for speech recognition or synthesis, so real cost per outcome is higher than shown. The made-up demo costs do include both."
+          : "These figures cover language model calls only. praxis-telefon records no cost for speech recognition or synthesis, so real cost per outcome is higher than shown."}
+      </p>
       {children}
     </section>
   );
