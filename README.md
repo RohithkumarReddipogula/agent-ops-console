@@ -144,7 +144,3 @@ The console shows every trace in the Langfuse project that its keys belong to. I
 - **The agent does not log to Langfuse:** write a class that implements `DataSource`, return it from `getDataSource()` in [`lib/runs/index.ts`](lib/runs/index.ts) for a new `DATA_SOURCE` value, and set that value. The pages need no changes.
 
 `langfuse` and `demo` are implemented. Any other `DATA_SOURCE` value raises an error.
-
----
-
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
