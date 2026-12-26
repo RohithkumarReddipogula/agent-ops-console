@@ -18,10 +18,6 @@ export interface TraceObservation {
   metadata?: Record<string, unknown>;
 }
 
-export function isRoot(o: TraceObservation): boolean {
-  return o.isRootObservation ?? o.parentObservationId === null;
-}
-
 function stepDuration(o: TraceObservation): number | null {
   // Spans logged after the fact have near-identical start and end times, so a
   // latency measured by the instrumentation wins over the timestamps.
@@ -55,9 +51,25 @@ function byStartTime(observations: TraceObservation[]): TraceObservation[] {
   );
 }
 
+/**
+ * Observations flagged as roots whose parent isn't in the trace.
+ * Instrumentation can flag nested steps as roots too, so the flag alone isn't
+ * enough.
+ */
+function rootObservations(
+  observations: TraceObservation[],
+): TraceObservation[] {
+  const ids = new Set(observations.map((o) => o.id));
+  return observations.filter(
+    (o) =>
+      (o.isRootObservation ?? o.parentObservationId === null) &&
+      !ids.has(o.parentObservationId ?? ""),
+  );
+}
+
 /** A single root that wraps other observations is the run itself, not a step. */
 function stepObservations(sorted: TraceObservation[]): TraceObservation[] {
-  const roots = sorted.filter(isRoot);
+  const roots = rootObservations(sorted);
   return roots.length === 1 && sorted.length > 1
     ? sorted.filter((o) => o !== roots[0])
     : sorted;
@@ -80,7 +92,7 @@ export function toRun(id: string, observations: TraceObservation[]): Run {
   }
 
   const sorted = byStartTime(observations);
-  const roots = sorted.filter(isRoot);
+  const roots = rootObservations(sorted);
   const first = sorted[0];
 
   // Events are instantaneous and never have an end time.
@@ -109,8 +121,11 @@ export function toRun(id: string, observations: TraceObservation[]): Run {
 
   return {
     id,
+    // Never a step's name: without a root or trace name the agent is unknown.
     agentName:
-      sorted.find((o) => o.traceName)?.traceName || roots[0]?.name || "(unnamed)",
+      (roots.length === 1 && roots[0].name) ||
+      sorted.find((o) => o.traceName)?.traceName ||
+      "(unnamed)",
     startTime: first.startTime,
     durationMs,
     totalCostUsd: costs.length ? costs.reduce((sum, c) => sum + c, 0) : null,

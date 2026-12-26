@@ -42,9 +42,9 @@ test("derives every field from a trace's observations", () => {
   });
 });
 
-test("prefers the trace name, and reports missing cost as null", () => {
+test("names a run from its root over the trace name", () => {
   const run = toRun("t1", [{ ...root, traceName: "billing" }]);
-  assert.equal(run.agentName, "billing");
+  assert.equal(run.agentName, "support-agent");
   assert.equal(run.totalCostUsd, null);
   assert.equal(run.stepCount, 1);
 });
@@ -69,8 +69,65 @@ test("counts all observations as steps when there are several roots", () => {
   assert.equal(toRun("t1", [top, top]).stepCount, 2);
 });
 
-test("a trace with no root has no agent name to borrow from a step", () => {
+test("ignores nested steps flagged as roots when naming a run", () => {
+  const top = obs({
+    id: "top",
+    name: "agent",
+    parentObservationId: "never-exported",
+    isRootObservation: true,
+    startTime: "2026-01-01T00:00:00.500Z",
+  });
+  // Starts first, is flagged as a root, and names the trace after itself.
+  const nested = obs({
+    id: "nested",
+    name: "model-call",
+    traceName: "model-call",
+    parentObservationId: "top",
+    isRootObservation: true,
+  });
+  assert.equal(toRun("t1", [nested, top]).agentName, "agent");
+});
+
+test("falls back to the trace name without exactly one named root", () => {
+  const step = obs({ traceName: "billing" });
+  const top = obs({ id: "a", parentObservationId: null });
+  const other = obs({ id: "b", parentObservationId: null });
+  assert.equal(toRun("t1", [step]).agentName, "billing");
+  assert.equal(toRun("t1", [step, top, other]).agentName, "billing");
+  assert.equal(toRun("t1", [step, { ...top, name: null }]).agentName, "billing");
+});
+
+test("never names a run from a step", () => {
   assert.equal(toRun("t1", [obs()]).agentName, "(unnamed)");
+});
+
+/** A root with an unexported parent, and a nested step also flagged as root. */
+const flagged = (rootEnd: string | null, stepEnd: string | null) => [
+  obs({
+    id: "top",
+    name: "agent",
+    parentObservationId: "never-exported",
+    isRootObservation: true,
+    endTime: rootEnd,
+  }),
+  obs({
+    id: "nested",
+    parentObservationId: "top",
+    isRootObservation: true,
+    endTime: stepEnd,
+  }),
+];
+
+test("does not count the root as a step when steps are flagged as roots", () => {
+  const detail = toRunDetail("t1", flagged("2026-01-01T00:00:01.000Z", null));
+  assert.equal(detail.stepCount, 1);
+  assert.deepEqual(detail.steps.map((s) => s.id), ["nested"]);
+});
+
+test("only the real root decides whether a run is running", () => {
+  const end = "2026-01-01T00:00:01.000Z";
+  assert.equal(toRun("t1", flagged(end, null)).status, "success");
+  assert.equal(toRun("t1", flagged(null, end)).status, "running");
 });
 
 /** Serves observations newest first, two per response, like the v2 API. */

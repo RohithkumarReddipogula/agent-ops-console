@@ -42,12 +42,14 @@ interface DataSource {
 | `Run` field | Type | How the Langfuse source derives it |
 | --- | --- | --- |
 | `id` | `string` | Trace ID |
-| `agentName` | `string` | Trace name, else root observation name, else `(unnamed)` |
+| `agentName` | `string` | Root observation name, else trace name, else `(unnamed)`. See below for what counts as the root |
 | `startTime` | `string` (ISO 8601) | Earliest observation start |
 | `durationMs` | `number \| null` | Latest end minus earliest start, but at least the longest step. `null` while running or with no end times |
 | `totalCostUsd` | `number \| null` | Sum of observation costs. `null` if none reports a cost |
 | `stepCount` | `number` | Number of observations, not counting a single root that wraps the others |
 | `status` | `"success" \| "error" \| "running"` | `error` if any observation has level `ERROR`, else `running` if a root has no end time, else `success` |
+
+A root is an observation Langfuse flags as one and whose parent is not in the trace, because nested steps can be flagged too. Names come from the root only when there is exactly one.
 
 `RunDetail` adds `steps`, one per counted observation, in start order:
 
@@ -70,7 +72,7 @@ The Langfuse source ([`lib/runs/langfuse-source.ts`](lib/runs/langfuse-source.ts
 The console shows every trace in the Langfuse project that its keys belong to. It has no per-agent setting or filter.
 
 - **The agent logs to another Langfuse project:** put that project's keys and base URL in `.env.local`, then restart the server.
-- **Several agents log to one project:** they all appear in the same table. Give each a distinct trace name in its instrumentation so the Agent column tells them apart.
+- **Several agents log to one project:** they all appear in the same table. Give each a distinct root observation name in its instrumentation so the Agent column tells them apart.
 - **The agent does not log to Langfuse:** write a class that implements `DataSource`, return it from `getDataSource()` in [`lib/runs/index.ts`](lib/runs/index.ts) for a new `DATA_SOURCE` value, and set that value. The pages need no changes.
 
 Only `langfuse` is implemented today. A synthetic source is planned, and any other `DATA_SOURCE` value raises an error.
