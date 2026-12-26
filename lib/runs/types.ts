@@ -137,6 +137,11 @@ export interface DataSource {
    */
   getOutcomes(since: string): Promise<CallOutcome[]>;
   /**
+   * The total cost in USD of each of these runs, counting all of its
+   * observations; null when none reports a cost. Never returns a partial list.
+   */
+  getRunCosts(ids: string[]): Promise<Map<string, number | null>>;
+  /**
    * Every run the agent escalated, reviewed or not, newest escalation first.
    * Never returns a partial list.
    */

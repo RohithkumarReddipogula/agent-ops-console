@@ -44,6 +44,8 @@ export interface DemoRun {
   at: number;
   /** Multiplies every step's cost, so that similar calls don't cost the same */
   costScale: number;
+  /** No step reports a cost, as when the model has no known price */
+  unpriced?: boolean;
   steps: DemoStep[];
 }
 
@@ -388,6 +390,9 @@ function sampleDay(counts: Mix, daysAgo: number): DemoRun[] {
       at: daysAgo === 0 ? slot : 0.33 + 0.42 * slot,
       // Spread by the golden ratio, so that neighbours don't cost the same.
       costScale: 0.8 + 0.45 * ((n * 0.618) % 1),
+      // A few earlier calls lost their cost, so that the outcomes view has
+      // something to leave out. Today's spend stays complete.
+      unpriced: daysAgo > 0 && n % 23 === 0,
       steps: [...sampleSteps(outcome, n), ended(outcome)],
     };
   });
@@ -419,7 +424,10 @@ export function demoTrace(run: DemoRun, start: number): TraceObservation[] {
       level: step.error ? "ERROR" : "DEFAULT",
       startTime: iso(begin),
       endTime: iso(clock),
-      totalCost: step.cost === undefined ? null : step.cost * run.costScale,
+      totalCost:
+        step.cost === undefined || run.unpriced
+          ? null
+          : step.cost * run.costScale,
       model: step.model ?? null,
       usageDetails: step.tokens && {
         input: step.tokens[0],

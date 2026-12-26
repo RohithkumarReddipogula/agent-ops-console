@@ -96,8 +96,9 @@ test("exactly one agent is over budget", async () => {
 test("runs rarely cost the same", async () => {
   const { runs } = await demo().getRuns(50);
   // Compared at the four decimals the console shows.
-  const costs = new Set(runs.map((r) => r.totalCostUsd!.toFixed(4)));
-  assert.ok(costs.size >= runs.length * 0.8, `${costs.size} of ${runs.length}`);
+  const priced = runs.flatMap((r) => r.totalCostUsd ?? []);
+  const costs = new Set(priced.map((c) => c.toFixed(4)));
+  assert.ok(costs.size >= priced.length * 0.8, `${costs.size} of ${priced.length}`);
 });
 
 test("every run has steps with timings that add up", async () => {

@@ -9,6 +9,7 @@ import {
 } from "@/lib/outcomes/daily-outcomes";
 import { getDataSource } from "@/lib/runs";
 import { OutcomeChart, OutcomeTable } from "./chart";
+import { CostByOutcome, CostSection } from "./costs";
 
 export const metadata: Metadata = { title: "Outcomes" };
 
@@ -55,6 +56,16 @@ async function Outcomes() {
     <>
       <OutcomeChart days={days} />
       <OutcomeTable days={days} />
+      {/* Apart, as costs take longer to read than outcomes. */}
+      <Suspense
+        fallback={
+          <CostSection>
+            <p className="text-foreground/60">Loading costs…</p>
+          </CostSection>
+        }
+      >
+        <CostByOutcome calls={calls} now={now} />
+      </Suspense>
     </>
   );
 }

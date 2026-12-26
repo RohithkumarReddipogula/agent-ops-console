@@ -88,6 +88,14 @@ export function toRunDetail(
   };
 }
 
+/** The cost the observations report; null when none reports one. */
+export function totalCost(observations: TraceObservation[]): number | null {
+  const costs = observations.flatMap((o) =>
+    typeof o.totalCost === "number" ? [o.totalCost] : [],
+  );
+  return costs.length ? costs.reduce((sum, c) => sum + c, 0) : null;
+}
+
 /** Derives a Run from all the observations of one trace. */
 export function toRun(id: string, observations: TraceObservation[]): Run {
   if (observations.length === 0) {
@@ -118,10 +126,6 @@ export function toRun(id: string, observations: TraceObservation[]): Run {
           ...sorted.map((o) => stepDuration(o) ?? 0),
         );
 
-  const costs = sorted.flatMap((o) =>
-    typeof o.totalCost === "number" ? [o.totalCost] : [],
-  );
-
   // The root's own trace name comes first: a nested step can set a different
   // one. Other observations' trace names are the last resort.
   const root = roots.length === 1 ? roots[0] : undefined;
@@ -136,7 +140,7 @@ export function toRun(id: string, observations: TraceObservation[]): Run {
       "(unnamed)",
     startTime: first.startTime,
     durationMs,
-    totalCostUsd: costs.length ? costs.reduce((sum, c) => sum + c, 0) : null,
+    totalCostUsd: totalCost(sorted),
     stepCount: stepObservations(sorted).length,
     status,
     // Keyed by this run's id, whatever the observations carry.
