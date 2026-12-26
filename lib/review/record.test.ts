@@ -336,3 +336,21 @@ test("records a decision on a run that was only handed over", async () => {
   const [escalation] = await source.getEscalations();
   assert.equal(escalation.decision?.reviewer, "Sam");
 });
+
+test("leaves out a wrapping span whose parent is not in the trace", async () => {
+  const { source } = setup([
+    obs({
+      id: "root",
+      name: "call",
+      parentObservationId: "never-exported",
+      isRootObservation: true,
+    }),
+    ...escalated.slice(1),
+    handover(),
+  ]);
+  const [escalation] = await source.getEscalations();
+  assert.deepEqual(
+    escalation.context.map((c) => c.stepId),
+    ["said"],
+  );
+});

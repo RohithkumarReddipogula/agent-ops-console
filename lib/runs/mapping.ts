@@ -70,7 +70,7 @@ function rootObservations(
 }
 
 /** A single root that wraps other observations is the run itself, not a step. */
-function stepObservations(sorted: TraceObservation[]): TraceObservation[] {
+export function stepObservations(sorted: TraceObservation[]): TraceObservation[] {
   const roots = rootObservations(sorted);
   return roots.length === 1 && sorted.length > 1
     ? sorted.filter((o) => o !== roots[0])

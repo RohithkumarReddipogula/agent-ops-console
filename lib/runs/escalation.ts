@@ -1,4 +1,4 @@
-import { toRun, type TraceObservation } from "./mapping.ts";
+import { stepObservations, toRun, type TraceObservation } from "./mapping.ts";
 import type {
   ContextLine,
   Escalation,
@@ -77,14 +77,12 @@ export function toEscalation(
   if (events.length === 0) return null;
   const end = Date.parse(events.at(-1)!.startTime);
 
-  // The call's root span wraps everything and is not something that happened.
   // A handover is marked as the caller's turn is recorded, so that turn can
   // carry the same timestamp and sort after it.
-  const before = sorted.filter(
-    (o) =>
-      Date.parse(o.startTime) <= end &&
-      !isEscalation(o) &&
-      o.parentObservationId !== null,
+  // The call's wrapping span is not something that happened. It can name a
+  // parent that isn't in the trace, so it is found the way the run page does.
+  const before = stepObservations(sorted).filter(
+    (o) => Date.parse(o.startTime) <= end && !isEscalation(o),
   );
 
   return {
