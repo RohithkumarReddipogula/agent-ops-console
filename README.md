@@ -29,8 +29,9 @@ Set a budget per agent, in USD, in [`budgets.config.ts`](budgets.config.ts). Key
 
 `/review` lists the runs the agent escalated, with what led up to each, and lets a reviewer approve the escalation or correct it.
 
-- **What counts as escalated:** a step named `tool:take_message`, praxis-telefon taking a message for staff (`ESCALATION_STEP` in [`lib/runs/escalation.ts`](lib/runs/escalation.ts)). Its emergency and ask-for-a-human handovers are **not listed**: the agent doesn't record them in its traces.
-- **Evidence:** that step and up to 12 steps before it. Caller and agent text appears only if the agent runs with `TRACING_CAPTURE_CONTENT` on.
+- **What counts as escalated:** a step named `tool:take_message` (praxis-telefon taking a message for staff) or `handover` (it handed the call to a human). The names are in [`lib/runs/escalation.ts`](lib/runs/escalation.ts).
+- **Handover reasons:** read from the step's `metadata.reason`: `crisis` (emergency or suicide risk), `human_request` or `handover_strikes` (the agent could not understand the caller). Calls made before the agent recorded this step are listed only if it took a message.
+- **Evidence:** those steps and up to 12 others leading up to the last of them. Caller and agent text appears only if the agent runs with `TRACING_CAPTURE_CONTENT` on; the handover reason appears either way.
 - **Decisions:** saved on the trace as a Langfuse score named `escalation_review` (`approved` or `corrected`), with the correction as its comment and the reviewer and time in its metadata. The reviewer's name is typed in, not verified.
 - A run takes one decision. Two sent at the same moment can both be accepted, and the later one wins. Langfuse ingests scores asynchronously, so a reload right after saving may still show the run as waiting.
 

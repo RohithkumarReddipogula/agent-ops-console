@@ -2,7 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { getDataSource, type ContextLine, type Escalation } from "@/lib/runs";
+import {
+  getDataSource,
+  type ContextLine,
+  type Escalation,
+  type EscalationEvent,
+} from "@/lib/runs";
 import { formatStartTime } from "../runs/format";
 import { Decision } from "./decision";
 import { ReviewForm } from "./review-form";
@@ -40,7 +45,7 @@ async function Queue() {
     <>
       <Section title="Waiting for review" items={pending}>
         Nothing is waiting. A run appears here when the agent takes a message
-        for staff.
+        for staff or hands the call to a human.
       </Section>
       <Section title="Reviewed" items={reviewed}>
         No reviews yet.
@@ -77,7 +82,7 @@ function Section({
 }
 
 function Item({ escalation }: { escalation: Escalation }) {
-  const { run, calls, context, omittedContextCount, decision } = escalation;
+  const { run, events, context, omittedContextCount, decision } = escalation;
 
   return (
     <li className="rounded border border-foreground/15 p-4">
@@ -94,27 +99,8 @@ function Item({ escalation }: { escalation: Escalation }) {
       </h3>
 
       <h4 className="mt-3 font-medium">Escalated on</h4>
-      {calls.map((call) => (
-        <div key={call.stepId} className="mt-1">
-          <p>
-            Message for staff at <Time iso={call.time} />
-            {call.failed && (
-              <span className="ml-2 font-medium text-red-700 dark:text-red-400">
-                Failed: staff may not have been told
-              </span>
-            )}
-          </p>
-          {call.input || call.output ? (
-            <dl className="mt-1 space-y-1">
-              <Field label="Details" text={call.input} />
-              <Field label="Result" text={call.output} />
-            </dl>
-          ) : (
-            <p className="text-foreground/60">
-              The agent did not send the message details.
-            </p>
-          )}
-        </div>
+      {events.map((event) => (
+        <Event key={event.stepId} event={event} />
       ))}
 
       <h4 className="mt-3 font-medium">Leading up to it</h4>
@@ -141,6 +127,51 @@ function Item({ escalation }: { escalation: Escalation }) {
         )}
       </div>
     </li>
+  );
+}
+
+const HANDOVER_REASONS: Record<string, string> = {
+  crisis: "Crisis: emergency or suicide risk",
+  human_request: "Caller asked for a human",
+  handover_strikes: "Agent could not understand the caller",
+};
+
+function Event({ event }: { event: EscalationEvent }) {
+  if (event.kind === "handover") {
+    const { reason } = event;
+    return (
+      <p className="mt-1">
+        Handover to a human at <Time iso={event.time} />
+        <span className="ml-2 font-medium">
+          {reason === null
+            ? "Reason not recorded"
+            : (HANDOVER_REASONS[reason] ?? reason)}
+        </span>
+      </p>
+    );
+  }
+
+  return (
+    <div className="mt-1">
+      <p>
+        Message for staff at <Time iso={event.time} />
+        {event.failed && (
+          <span className="ml-2 font-medium text-red-700 dark:text-red-400">
+            Failed: staff may not have been told
+          </span>
+        )}
+      </p>
+      {event.input || event.output ? (
+        <dl className="mt-1 space-y-1">
+          <Field label="Details" text={event.input} />
+          <Field label="Result" text={event.output} />
+        </dl>
+      ) : (
+        <p className="text-foreground/60">
+          The agent did not send the message details.
+        </p>
+      )}
+    </div>
   );
 }
 

@@ -6,6 +6,7 @@ import {
   type ScoresApi,
 } from "../runs/langfuse-source.ts";
 import type { TraceObservation } from "../runs/mapping.ts";
+import type { Escalation, MessageEvent } from "../runs/types.ts";
 import { recordReview } from "./record.ts";
 
 function obs(overrides: Partial<TraceObservation>): TraceObservation {
@@ -38,6 +39,23 @@ const escalated = [
     input: { reason_category: "callback" },
   }),
 ];
+
+/** The first event of an escalation, which must be a message. */
+function message(escalation: Escalation): MessageEvent {
+  const [event] = escalation.events;
+  assert.equal(event.kind, "message");
+  return event as MessageEvent;
+}
+
+function handover(overrides: Partial<TraceObservation> = {}) {
+  return obs({
+    id: "handover",
+    name: "handover",
+    startTime: "2026-01-01T00:00:01.000Z",
+    metadata: { reason: "crisis" },
+    ...overrides,
+  });
+}
 
 function fakeObservations(all: TraceObservation[]) {
   return {
@@ -225,10 +243,10 @@ test("lists escalations with their evidence, newest first", async () => {
 
   assert.equal(rest.length, 0);
   assert.equal(first.run.id, "t2");
-  assert.equal(first.calls[0].failed, true);
-  assert.equal(first.calls[0].input, null);
+  assert.equal(message(first).failed, true);
+  assert.equal(message(first).input, null);
   assert.equal(second.run.id, "t1");
-  assert.equal(second.calls[0].input, '{"reason_category":"callback"}');
+  assert.equal(message(second).input, '{"reason_category":"callback"}');
   assert.deepEqual(
     second.context.map((c) => [c.kind, c.text]),
     [["caller", "Please call me back"]],
@@ -249,4 +267,72 @@ test("ignores same-named scores the console did not write", async () => {
   });
   const [escalation] = await source.getEscalations();
   assert.equal(escalation.decision, null);
+});
+
+test("lists a handover with its reason and the turn that caused it", async () => {
+  for (const reason of ["crisis", "human_request", "handover_strikes"]) {
+    // Same timestamp as the caller's turn, and returned ahead of it.
+    const { source } = setup([
+      escalated[0],
+      handover({ metadata: { reason } }),
+      escalated[1],
+      obs({ id: "later", startTime: "2026-01-01T00:00:09.000Z" }),
+    ]);
+    const [escalation] = await source.getEscalations();
+
+    assert.deepEqual(escalation.events, [
+      {
+        kind: "handover",
+        stepId: "handover",
+        time: "2026-01-01T00:00:01.000Z",
+        reason,
+      },
+    ]);
+    assert.deepEqual(
+      escalation.context.map((c) => c.stepId),
+      ["said"],
+    );
+  }
+});
+
+test("keeps a handover and a later message on one item, in order", async () => {
+  const { source } = setup([...escalated, handover()]);
+  const [escalation, ...rest] = await source.getEscalations();
+
+  assert.equal(rest.length, 0);
+  assert.deepEqual(
+    escalation.events.map((e) => e.kind),
+    ["handover", "message"],
+  );
+  assert.deepEqual(
+    escalation.context.map((c) => c.stepId),
+    ["said"],
+  );
+});
+
+test("orders handovers and messages together, newest first", async () => {
+  const { source } = setup([
+    ...escalated,
+    handover({ traceId: "t2", startTime: "2026-01-02T00:00:00.000Z" }),
+  ]);
+  const ids = (await source.getEscalations()).map((e) => e.run.id);
+  assert.deepEqual(ids, ["t2", "t1"]);
+});
+
+test("still lists a handover that has no reason", async () => {
+  const { source } = setup([handover({ metadata: {} })]);
+  const [escalation] = await source.getEscalations();
+  assert.equal(escalation.events[0].kind, "handover");
+  assert.equal(
+    escalation.events[0].kind === "handover" && escalation.events[0].reason,
+    null,
+  );
+});
+
+test("records a decision on a run that was only handed over", async () => {
+  const { source } = setup([escalated[0], escalated[1], handover()]);
+  const state = await recordReview(source, form({}), now);
+  assert.equal(state.decision?.verdict, "approved");
+  const [escalation] = await source.getEscalations();
+  assert.equal(escalation.decision?.reviewer, "Sam");
 });

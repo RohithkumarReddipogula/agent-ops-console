@@ -1,5 +1,5 @@
 import { AlreadyDecidedError, NotEscalatedError } from "./errors.ts";
-import { ESCALATION_STEP, isEscalation, toEscalation } from "./escalation.ts";
+import { ESCALATION_STEPS, isEscalation, toEscalation } from "./escalation.ts";
 import { toRun, toRunDetail, type TraceObservation } from "./mapping.ts";
 import type {
   DataSource,
@@ -181,7 +181,7 @@ export class LangfuseDataSource implements DataSource {
         type: "stringOptions",
         column: "name",
         operator: "any of",
-        value: [ESCALATION_STEP],
+        value: ESCALATION_STEPS,
       },
     ]);
     const hits = await this.getAll({ filter });
@@ -202,7 +202,7 @@ export class LangfuseDataSource implements DataSource {
         if (escalation) escalations.push(escalation);
       }
     }
-    const latest = (e: Escalation) => Date.parse(e.calls.at(-1)!.time);
+    const latest = (e: Escalation) => Date.parse(e.events.at(-1)!.time);
     return escalations.sort((a, b) => latest(b) - latest(a));
   }
 
