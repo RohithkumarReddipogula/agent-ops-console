@@ -41,8 +41,9 @@ export interface RunsPage {
   nextCursor: string | null;
 }
 
-/** One attempt by the agent to hand a run to staff. */
-export interface EscalationCall {
+/** One attempt by the agent to take a message for staff. */
+export interface MessageEvent {
+  kind: "message";
   stepId: string;
   /** ISO 8601 */
   time: string;
@@ -52,6 +53,21 @@ export interface EscalationCall {
   input: string | null;
   output: string | null;
 }
+
+/** The agent handed the call over to a human. */
+export interface HandoverEvent {
+  kind: "handover";
+  stepId: string;
+  /** ISO 8601 */
+  time: string;
+  /**
+   * The agent's label: crisis, human_request or handover_strikes. Other labels
+   * are passed through; null when the marker carries none.
+   */
+  reason: string | null;
+}
+
+export type EscalationEvent = MessageEvent | HandoverEvent;
 
 /** Something that happened in the run before it was escalated. */
 export interface ContextLine {
@@ -80,8 +96,8 @@ export interface ReviewDecision {
 export interface Escalation {
   run: Run;
   /** In start order; at least one */
-  calls: EscalationCall[];
-  /** The steps leading up to the last call, in start order */
+  events: EscalationEvent[];
+  /** The steps leading up to the last event, in start order */
   context: ContextLine[];
   /** Earlier steps left out of `context` */
   omittedContextCount: number;

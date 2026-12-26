@@ -1,22 +1,23 @@
-import { toRun, type TraceObservation } from "./mapping.ts";
+import { stepObservations, toRun, type TraceObservation } from "./mapping.ts";
 import type {
   ContextLine,
   Escalation,
-  EscalationCall,
+  EscalationEvent,
   ReviewDecision,
 } from "./types.ts";
 
-/**
- * The step that means "the agent escalated": praxis-telefon takes a message for
- * staff. Its safety handovers (emergency, asking for a human) are not traced as
- * anything distinct, so they can't be listed until the agent records them.
- */
-export const ESCALATION_STEP = "tool:take_message";
+/** The agent took a message for staff. */
+const MESSAGE_STEP = "tool:take_message";
+/** The agent handed the call to a human; `metadata.reason` says why. */
+const HANDOVER_STEP = "handover";
+
+/** A run with any of these steps counts as escalated. */
+export const ESCALATION_STEPS = [MESSAGE_STEP, HANDOVER_STEP];
 
 const MAX_CONTEXT = 12;
 
 export function isEscalation(o: TraceObservation): boolean {
-  return o.name === ESCALATION_STEP;
+  return ESCALATION_STEPS.includes(o.name ?? "");
 }
 
 function toText(value: unknown): string | null {
@@ -24,10 +25,19 @@ function toText(value: unknown): string | null {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-function toCall(o: TraceObservation): EscalationCall {
+function toEvent(o: TraceObservation): EscalationEvent {
+  const step = { stepId: o.id, time: o.startTime };
+  if (o.name === HANDOVER_STEP) {
+    const reason = o.metadata?.reason;
+    return {
+      kind: "handover",
+      ...step,
+      reason: typeof reason === "string" && reason ? reason : null,
+    };
+  }
   return {
-    stepId: o.id,
-    time: o.startTime,
+    kind: "message",
+    ...step,
     failed: o.level === "ERROR",
     input: toText(o.input),
     output: toText(o.output),
@@ -63,17 +73,21 @@ export function toEscalation(
   const sorted = [...observations].sort(
     (a, b) => Date.parse(a.startTime) - Date.parse(b.startTime),
   );
-  const last = sorted.findLastIndex(isEscalation);
-  if (last === -1) return null;
+  const events = sorted.filter(isEscalation);
+  if (events.length === 0) return null;
+  const end = Date.parse(events.at(-1)!.startTime);
 
-  // The call's root span wraps everything and is not something that happened.
-  const before = sorted
-    .slice(0, last)
-    .filter((o) => !isEscalation(o) && o.parentObservationId !== null);
+  // A handover is marked as the caller's turn is recorded, so that turn can
+  // carry the same timestamp and sort after it.
+  // The call's wrapping span is not something that happened. It can name a
+  // parent that isn't in the trace, so it is found the way the run page does.
+  const before = stepObservations(sorted).filter(
+    (o) => Date.parse(o.startTime) <= end && !isEscalation(o),
+  );
 
   return {
     run: toRun(id, sorted),
-    calls: sorted.filter(isEscalation).map(toCall),
+    events: events.map(toEvent),
     context: before.slice(-MAX_CONTEXT).map(toContextLine),
     omittedContextCount: Math.max(0, before.length - MAX_CONTEXT),
     decision,
