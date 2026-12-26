@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LangfuseDataSource, type ObservationsQuery } from "./langfuse-source.ts";
+import {
+  LangfuseDataSource,
+  type ObservationsQuery,
+  type ScoresApi,
+} from "./langfuse-source.ts";
 import { toRun, toRunDetail, type TraceObservation } from "./mapping.ts";
 
 function obs(overrides: Partial<TraceObservation> = {}): TraceObservation {
@@ -130,6 +134,12 @@ test("only the real root decides whether a run is running", () => {
   assert.equal(toRun("t1", flagged(null, end)).status, "running");
 });
 
+/** For tests that never touch review decisions. */
+const noScores: ScoresApi = {
+  getMany: async () => ({ data: [], meta: {} }),
+  create: async () => ({ message: "Accepted" }),
+};
+
 /** Serves observations newest first, two per response, like the v2 API. */
 function fakeApi(all: TraceObservation[]) {
   return {
@@ -170,8 +180,7 @@ test("getRuns pages through rootless and many-root traces without repeats", asyn
       at("orphan", 5, "never-exported"),
       at("tie-a", 3),
       at("tie-b", 3),
-    ]),
-  );
+    ]), noScores);
 
   const seen: [string, number][] = [];
   let cursor: string | undefined;
@@ -187,8 +196,7 @@ test("getRuns pages through rootless and many-root traces without repeats", asyn
 
 test("getRuns sorts a page by start time, newest first", async () => {
   const source = new LangfuseDataSource(
-    fakeApi([at("long", 1), at("long", 9), at("short", 5)]),
-  );
+    fakeApi([at("long", 1), at("long", 9), at("short", 5)]), noScores);
   const page = await source.getRuns(10);
   assert.deepEqual(page.runs.map((r) => r.id), ["short", "long"]);
   assert.equal(page.nextCursor, null);
@@ -197,7 +205,7 @@ test("getRuns sorts a page by start time, newest first", async () => {
 test("getRun returns null for an unknown trace", async () => {
   const source = new LangfuseDataSource({
     getMany: async () => ({ data: [], meta: {} }),
-  });
+  }, noScores);
   assert.equal(await source.getRun("nope"), null);
 });
 
@@ -266,8 +274,7 @@ test("a run is never shorter than its longest step", () => {
 
 test("getRun returns the run with its steps", async () => {
   const source = new LangfuseDataSource(
-    fakeApi([generation, root, obs({ traceId: "other" })]),
-  );
+    fakeApi([generation, root, obs({ traceId: "other" })]), noScores);
   const run = await source.getRun("t1");
   assert.equal(run?.agentName, "support-agent");
   assert.deepEqual(run?.steps.map((s) => s.id), ["gen"]);
@@ -282,8 +289,7 @@ test("getRunsSince returns whole runs for every trace active since then", async 
       at("new-a", 5),
       at("new-b", 7),
       at("new-b", 8),
-    ]),
-  );
+    ]), noScores);
   const runs = await source.getRunsSince("2026-01-01T00:00:05.000Z");
   assert.deepEqual(
     runs.map((r) => [r.id, r.startTime.slice(17, 19), r.stepCount]).sort(),
