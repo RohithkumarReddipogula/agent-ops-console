@@ -16,6 +16,7 @@ function run(
     totalCostUsd,
     stepCount: 1,
     status: "success",
+    outcome: null,
   };
 }
 

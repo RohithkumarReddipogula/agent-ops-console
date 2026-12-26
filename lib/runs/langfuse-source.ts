@@ -1,7 +1,9 @@
 import { AlreadyDecidedError, NotEscalatedError } from "./errors.ts";
 import { ESCALATION_STEPS, isEscalation, toEscalation } from "./escalation.ts";
+import { callOutcomes } from "./outcome.ts";
 import { toRun, toRunDetail, type TraceObservation } from "./mapping.ts";
 import type {
+  CallOutcome,
   DataSource,
   Escalation,
   ReviewDecision,
@@ -173,6 +175,14 @@ export class LangfuseDataSource implements DataSource {
       for (const [id, group] of byTrace) runs.push(toRun(id, group));
     }
     return runs;
+  }
+
+  async getOutcomes(since: string): Promise<CallOutcome[]> {
+    // One span per call, so whole traces don't need to be read.
+    const filter = JSON.stringify([
+      { type: "stringOptions", column: "name", operator: "any of", value: ["outcome"] },
+    ]);
+    return callOutcomes(await this.getAll({ filter, fromStartTime: since }));
   }
 
   async getEscalations(): Promise<Escalation[]> {

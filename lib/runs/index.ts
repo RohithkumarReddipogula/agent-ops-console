@@ -8,12 +8,14 @@ import { dataSourceKind } from "./source-kind.ts";
 import type { DataSource } from "./types.ts";
 
 export type {
+  CallOutcome,
   DataSource,
   ContextLine,
   Escalation,
   EscalationEvent,
   HandoverEvent,
   MessageEvent,
+  Outcome,
   ReviewDecision,
   Run,
   RunDetail,

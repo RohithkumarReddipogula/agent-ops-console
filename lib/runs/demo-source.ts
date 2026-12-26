@@ -1,8 +1,10 @@
-import { demoRuns, demoTrace } from "./demo-data.ts";
+import { demoRuns, demoTrace, type DemoRun } from "./demo-data.ts";
 import { AlreadyDecidedError, NotEscalatedError } from "./errors.ts";
 import { toEscalation } from "./escalation.ts";
 import { toRun, toRunDetail, type TraceObservation } from "./mapping.ts";
+import { callOutcomes } from "./outcome.ts";
 import type {
+  CallOutcome,
   DataSource,
   Escalation,
   ReviewDecision,
@@ -22,6 +24,13 @@ export function newDemoState(): DemoState {
   return { decisions: new Map(), anchor: null };
 }
 
+const DAY_MS = 86_400_000;
+
+/** Escalations from before today arrive already reviewed, to keep the queue short. */
+const pastRunIds = new Set(
+  demoRuns.flatMap((run) => (run.daysAgo ? [run.id] : [])),
+);
+
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /** Serves the made-up runs in demo-data.ts. Calls nothing outside the process. */
@@ -34,15 +43,16 @@ export class DemoDataSource implements DataSource {
     if (state.anchor === null || day(state.anchor) !== day(now.getTime())) {
       state.anchor = now.getTime();
     }
-    // All calls are placed between midnight and the anchor, so they count
+    // Today's calls are placed between midnight and the anchor, so they count
     // towards today's spend whatever the time of day.
     const midnight = Date.parse(`${day(state.anchor)}T00:00:00.000Z`);
     const elapsed = Math.max(state.anchor - midnight, 1000);
+    const start = ({ at, daysAgo = 0 }: DemoRun) =>
+      midnight -
+      daysAgo * DAY_MS +
+      Math.floor((daysAgo === 0 ? elapsed : DAY_MS) * at);
     this.traces = new Map(
-      demoRuns.map((run) => [
-        run.id,
-        demoTrace(run, midnight + Math.floor(elapsed * run.at)),
-      ]),
+      demoRuns.map((run) => [run.id, demoTrace(run, start(run))]),
     );
   }
 
@@ -71,12 +81,18 @@ export class DemoDataSource implements DataSource {
       .map(([id, group]) => toRun(id, group));
   }
 
+  async getOutcomes(since: string): Promise<CallOutcome[]> {
+    const from = Date.parse(since);
+    return callOutcomes([...this.traces.values()].flat()).filter(
+      (call) => Date.parse(call.time) >= from,
+    );
+  }
+
   async getEscalations(): Promise<Escalation[]> {
     const latest = (e: Escalation) => Date.parse(e.events.at(-1)!.time);
     return [...this.traces]
       .flatMap(([id, group]) => {
-        const decision = this.state.decisions.get(id) ?? null;
-        return toEscalation(id, group, decision) ?? [];
+        return toEscalation(id, group, this.decisionFor(id)) ?? [];
       })
       .sort((a, b) => latest(b) - latest(a));
   }
@@ -86,9 +102,21 @@ export class DemoDataSource implements DataSource {
     if (!observations || !toEscalation(runId, observations, null)) {
       throw new NotEscalatedError(runId);
     }
-    const existing = this.state.decisions.get(runId);
+    const existing = this.decisionFor(runId);
     if (existing) throw new AlreadyDecidedError(existing);
     this.state.decisions.set(runId, decision);
+  }
+
+  private decisionFor(id: string): ReviewDecision | null {
+    const made = this.state.decisions.get(id);
+    if (made || !pastRunIds.has(id)) return made ?? null;
+    const [root] = this.traces.get(id)!;
+    return {
+      verdict: "approved",
+      reviewer: "Demo reviewer",
+      decidedAt: new Date(Date.parse(root.endTime!) + 3_600_000).toISOString(),
+      correction: null,
+    };
   }
 
   private allRuns(): Run[] {

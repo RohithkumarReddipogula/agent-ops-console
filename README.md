@@ -4,7 +4,7 @@
 
 The public demo runs on synthetic data; the real deployment reads from Langfuse.
 
-A table of recent agent runs at `/runs`, a step timeline for each at `/runs/[id]`, and a review queue of escalated runs at `/review`, read from Langfuse or from built-in [demo data](#demo-mode).
+A table of recent agent runs at `/runs`, a step timeline for each at `/runs/[id]`, the daily mix of call outcomes at `/outcomes`, and a review queue of escalated runs at `/review`, read from Langfuse or from built-in [demo data](#demo-mode).
 
 ## Setup
 
@@ -17,7 +17,7 @@ LANGFUSE_BASE_URL=https://cloud.langfuse.com  # the URL of your Langfuse region 
 DATA_SOURCE=langfuse                          # or demo; see Demo mode
 ```
 
-Then run `npm install` and `npm run dev`, and open http://localhost:3000, which redirects to `/runs`. `npm test` runs the data layer, demo, spend and review tests without calling Langfuse.
+Then run `npm install` and `npm run dev`, and open http://localhost:3000, which redirects to `/runs`. `npm test` runs the data layer, demo, spend, outcomes and review tests without calling Langfuse.
 
 The console has no authentication. Anyone who can reach the server can see the runs, and can record review decisions under any name.
 
@@ -25,9 +25,11 @@ The console has no authentication. Anyone who can reach the server can see the r
 
 Demo mode is on when `DATA_SOURCE=demo`, or when `DATA_SOURCE` is unset and neither Langfuse key is set. With only one key set, the console uses Langfuse and reports the missing one. A banner on every page says the data is synthetic.
 
-It serves ten made-up calls from [`lib/runs/demo-data.ts`](lib/runs/demo-data.ts) and never calls Langfuse. They include two handovers (`crisis` and `human_request`), one message for staff, one failed run and one costly run that puts `demo-billing` over budget.
+It serves made-up calls built in [`lib/runs/demo-data.ts`](lib/runs/demo-data.ts) and never calls Langfuse. They cover 14 days: a steady mix of outcomes, then handovers rising over the last three days and today. Today has ten hand-written calls, including a failed run and a costly one that puts `demo-billing` over budget, and six more, mostly handovers.
 
-- Calls are dated today (UTC), between midnight and the first page load of the day.
+- Today's calls are dated between midnight (UTC) and the first page load of the day; earlier days' calls are in office hours.
+- Escalations from before today are already marked reviewed.
+- The runs table shows the newest 50, so older demo calls appear only in the outcomes view and the review queue.
 - Demo agents use their own budgets, in the same file, not `budgets.config.ts`.
 - Review decisions are kept in memory and lost when the server restarts.
 
@@ -38,6 +40,15 @@ Set a budget per agent, in USD, in [`budgets.config.ts`](budgets.config.ts). Key
 - Days are UTC, and a run's whole cost counts on the day it started.
 - Runs that report no cost add nothing; the page says how many there are.
 - Every page load reads all of today's observations, separately from the table. Past 20,000 the section shows an error instead of a partial total.
+
+## Outcomes
+
+Each row of the runs table shows how the call ended, and `/outcomes` shows the mix per day over the last 14 days, as a chart and a table of counts.
+
+- **Where it comes from:** praxis-telefon records a span named `outcome` as a call ends, with `metadata.outcome` set to `booked`, `cancelled`, `message_taken`, `info_given`, `handover`, `abandoned` or `error`.
+- A run without that span, or with any other value, shows `—` and is not counted in the chart. That includes calls still running and calls made before the agent recorded outcomes.
+- Days are UTC, and a call counts on the day its outcome was recorded, which is when it ended.
+- Outcome is separate from Status: a call with a failed tool step has status `error` but can still end as `abandoned` or `booked`.
 
 ## Review queue
 
@@ -58,6 +69,7 @@ interface DataSource {
   getRuns(limit: number, cursor?: string): Promise<RunsPage>; // { runs, nextCursor }
   getRun(id: string): Promise<RunDetail | null>;              // Run plus steps, or null
   getRunsSince(since: string): Promise<Run[]>;                // all runs active since then
+  getOutcomes(since: string): Promise<CallOutcome[]>;         // one per call that recorded one
   getEscalations(): Promise<Escalation[]>;                    // runs for the review queue
   recordDecision(runId: string, decision: ReviewDecision): Promise<void>;
 }
@@ -74,6 +86,7 @@ interface DataSource {
 | `totalCostUsd` | `number \| null` | Sum of observation costs. `null` if none reports a cost |
 | `stepCount` | `number` | Number of observations, not counting a single root that wraps the others |
 | `status` | `"success" \| "error" \| "running"` | `error` if any observation has level `ERROR`, else `running` if a root has no end time, else `success` |
+| `outcome` | `Outcome \| null` | `metadata.outcome` of the latest `outcome` span; see [Outcomes](#outcomes) |
 
 A root is an observation Langfuse flags as one and whose parent is not in the trace, because nested steps can be flagged too. Names come from the root only when there is exactly one.
 

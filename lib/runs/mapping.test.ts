@@ -43,6 +43,7 @@ test("derives every field from a trace's observations", () => {
     totalCostUsd: 0.005,
     stepCount: 3,
     status: "success",
+    outcome: null,
   });
 });
 

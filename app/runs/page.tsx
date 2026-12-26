@@ -3,6 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { getDataSource, type Run } from "@/lib/runs";
+import { OUTCOME_LABELS } from "@/lib/runs/outcome";
 import {
   formatCost,
   formatDuration,
@@ -21,9 +22,14 @@ export default function RunsPage() {
     <main className="mx-auto w-full max-w-5xl px-6 py-10">
       <div className="mb-6 flex items-baseline justify-between">
         <h1 className="text-2xl font-semibold tracking-tight">Runs</h1>
-        <Link href="/review" className="text-sm hover:underline">
-          Review queue →
-        </Link>
+        <nav className="flex gap-4 text-sm">
+          <Link href="/outcomes" className="hover:underline">
+            Outcomes →
+          </Link>
+          <Link href="/review" className="hover:underline">
+            Review queue →
+          </Link>
+        </nav>
       </div>
       <Suspense fallback={<DailySpendSection>Loading spend…</DailySpendSection>}>
         <DailySpend />
@@ -84,6 +90,7 @@ function RunRow({ run }: { run: Run }) {
       {cell(formatCost(run.totalCostUsd), "text-right")}
       {cell(run.stepCount, "text-right")}
       {cell(run.status, `capitalize ${statusColor[run.status]}`)}
+      {cell(run.outcome ? OUTCOME_LABELS[run.outcome] : "—")}
     </tr>
   );
 }
