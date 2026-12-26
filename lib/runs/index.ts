@@ -5,11 +5,16 @@ import type { DataSource } from "./types";
 
 export type {
   DataSource,
+  ContextLine,
+  Escalation,
+  EscalationCall,
+  ReviewDecision,
   Run,
   RunDetail,
   RunsPage,
   RunStatus,
   Step,
+  Verdict,
 } from "./types";
 
 export function getDataSource(): DataSource {
@@ -27,5 +32,6 @@ export function getDataSource(): DataSource {
   }
 
   // The client reads the keys and LANGFUSE_BASE_URL from the environment.
-  return new LangfuseDataSource(new LangfuseClient().api.observations);
+  const { observations, scores } = new LangfuseClient().api;
+  return new LangfuseDataSource(observations, scores);
 }

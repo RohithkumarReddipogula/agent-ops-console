@@ -1,5 +1,14 @@
+import { AlreadyDecidedError, NotEscalatedError } from "./errors.ts";
+import { ESCALATION_STEP, isEscalation, toEscalation } from "./escalation.ts";
 import { toRun, toRunDetail, type TraceObservation } from "./mapping.ts";
-import type { DataSource, Run, RunDetail, RunsPage } from "./types.ts";
+import type {
+  DataSource,
+  Escalation,
+  ReviewDecision,
+  Run,
+  RunDetail,
+  RunsPage,
+} from "./types.ts";
 
 export interface ObservationsQuery {
   fields: string;
@@ -19,10 +28,48 @@ export interface ObservationsApi {
   }>;
 }
 
+/** Name of the score that holds a reviewer's decision on a run. */
+const DECISION_SCORE = "escalation_review";
+
+/** The Langfuse score calls this source needs (`client.api.scores`). */
+export interface ScoresApi {
+  getMany(query: {
+    name: string;
+    traceId: string;
+    fields: string;
+    limit: number;
+    cursor?: string;
+  }): Promise<{ data: StoredScore[]; meta: { cursor?: string | null } }>;
+  create(
+    scores: {
+      id: string;
+      traceId: string;
+      name: string;
+      value: string;
+      dataType: "CATEGORICAL";
+      comment?: string;
+      metadata: Record<string, unknown>;
+      timestamp: string;
+    }[],
+  ): Promise<
+    | { message: string }
+    | { rejected: number; errors: { message: string }[] }
+  >;
+}
+
+/** The fields of a Langfuse v3 score that a decision is read from. */
+export interface StoredScore {
+  value: unknown;
+  comment?: string | null;
+  metadata?: Record<string, unknown>;
+  subject?: { id: string };
+}
+
 const FIELDS = "core,basic,usage,model,metadata,trace_context";
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 20;
 const MAX_RUNS = 100;
+const SCORE_PAGE_SIZE = 100;
 /** Where a page of runs ended. */
 interface Position {
   time: number;
@@ -45,9 +92,11 @@ function traceIdFilter(ids: string[]): string {
  */
 export class LangfuseDataSource implements DataSource {
   private readonly api: ObservationsApi;
+  private readonly scores: ScoresApi;
 
-  constructor(api: ObservationsApi) {
+  constructor(api: ObservationsApi, scores: ScoresApi) {
     this.api = api;
+    this.scores = scores;
   }
 
   async getRuns(limit: number, cursor?: string): Promise<RunsPage> {
@@ -126,15 +175,121 @@ export class LangfuseDataSource implements DataSource {
     return runs;
   }
 
+  async getEscalations(): Promise<Escalation[]> {
+    const filter = JSON.stringify([
+      {
+        type: "stringOptions",
+        column: "name",
+        operator: "any of",
+        value: [ESCALATION_STEP],
+      },
+    ]);
+    const hits = await this.getAll({ filter });
+    const ids = [...new Set(hits.flatMap((o) => o.traceId ?? []))];
+    const escalations: Escalation[] = [];
+    for (let i = 0; i < ids.length; i += MAX_RUNS) {
+      const batch = ids.slice(i, i + MAX_RUNS);
+      const [observations, decisions] = await Promise.all([
+        this.getAll({
+          filter: traceIdFilter(batch),
+          // Inputs and outputs are the evidence.
+          fields: `${FIELDS},io`,
+        }),
+        this.getDecisions(batch),
+      ]);
+      for (const [id, group] of Map.groupBy(observations, (o) => o.traceId!)) {
+        const escalation = toEscalation(id, group, decisions.get(id) ?? null);
+        if (escalation) escalations.push(escalation);
+      }
+    }
+    const latest = (e: Escalation) => Date.parse(e.calls.at(-1)!.time);
+    return escalations.sort((a, b) => latest(b) - latest(a));
+  }
+
+  async recordDecision(runId: string, decision: ReviewDecision): Promise<void> {
+    // Never attach a review to a run that isn't in the queue.
+    const observations = await this.getAll({ traceId: runId });
+    if (!observations.some(isEscalation)) throw new NotEscalatedError(runId);
+
+    // Not atomic: of two simultaneous reviews, the later write wins.
+    const existing = (await this.getDecisions([runId])).get(runId);
+    if (existing) throw new AlreadyDecidedError(existing);
+
+    const result = await this.scores.create([
+      {
+        id: `${DECISION_SCORE}-${runId}`,
+        traceId: runId,
+        name: DECISION_SCORE,
+        value: decision.verdict,
+        dataType: "CATEGORICAL",
+        comment: decision.correction ?? undefined,
+        metadata: {
+          reviewer: decision.reviewer,
+          decidedAt: decision.decidedAt,
+        },
+        timestamp: decision.decidedAt,
+      },
+    ]);
+    // A batch can be answered successfully and still reject its score.
+    if ("rejected" in result && result.rejected > 0) {
+      const reasons = result.errors.map((e) => e.message).join("; ");
+      throw new Error(`Langfuse rejected the decision: ${reasons}`);
+    }
+  }
+
+  private async getDecisions(
+    ids: string[],
+  ): Promise<Map<string, ReviewDecision>> {
+    const decisions = new Map<string, ReviewDecision>();
+    let cursor: string | undefined;
+    for (let i = 0; i < MAX_PAGES; i++) {
+      const page = await this.scores.getMany({
+        name: DECISION_SCORE,
+        traceId: ids.join(","),
+        fields: "details,subject",
+        limit: SCORE_PAGE_SIZE,
+        cursor,
+      });
+      for (const score of page.data) {
+        const id = score.subject?.id;
+        const { reviewer, decidedAt } = score.metadata ?? {};
+        // Ignore scores of this name that the console didn't write.
+        if (
+          !id ||
+          (score.value !== "approved" && score.value !== "corrected") ||
+          typeof reviewer !== "string" ||
+          typeof decidedAt !== "string"
+        ) {
+          continue;
+        }
+        const seen = decisions.get(id);
+        if (seen && seen.decidedAt >= decidedAt) continue;
+        decisions.set(id, {
+          verdict: score.value,
+          reviewer,
+          decidedAt,
+          correction: score.comment || null,
+        });
+      }
+      if (!page.meta.cursor) return decisions;
+      cursor = page.meta.cursor;
+    }
+    // A missed decision would put a reviewed run back in the queue.
+    throw new Error(`Gave up listing decisions after ${MAX_PAGES} pages`);
+  }
+
   private async getAll(
-    query: Pick<ObservationsQuery, "traceId" | "filter" | "fromStartTime">,
+    query: Pick<
+      ObservationsQuery,
+      "traceId" | "filter" | "fromStartTime"
+    > & { fields?: string },
   ): Promise<TraceObservation[]> {
     const all: TraceObservation[] = [];
     let cursor: string | undefined;
     for (let i = 0; i < MAX_PAGES; i++) {
       const page = await this.api.getMany({
-        ...query,
         fields: FIELDS,
+        ...query,
         limit: PAGE_SIZE,
         cursor,
       });

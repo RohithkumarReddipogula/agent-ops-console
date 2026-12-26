@@ -1,6 +1,6 @@
 # Agent Ops Console
 
-A table of recent agent runs at `/runs`, and a step timeline for each at `/runs/[id]`, read from Langfuse.
+A table of recent agent runs at `/runs`, a step timeline for each at `/runs/[id]`, and a review queue of escalated runs at `/review`, read from Langfuse.
 
 ## Setup
 
@@ -13,9 +13,9 @@ LANGFUSE_BASE_URL=https://cloud.langfuse.com  # the URL of your Langfuse region 
 DATA_SOURCE=langfuse                          # default if unset
 ```
 
-Then run `npm install` and `npm run dev`, and open http://localhost:3000/runs. `npm test` runs the data layer and spend tests without calling Langfuse.
+Then run `npm install` and `npm run dev`, and open http://localhost:3000/runs. `npm test` runs the data layer, spend and review tests without calling Langfuse.
 
-The page has no authentication. Anyone who can reach the server can see the runs.
+The console has no authentication. Anyone who can reach the server can see the runs, and can record review decisions under any name.
 
 ## Daily budgets
 
@@ -25,15 +25,26 @@ Set a budget per agent, in USD, in [`budgets.config.ts`](budgets.config.ts). Key
 - Runs that report no cost add nothing; the page says how many there are.
 - Every page load reads all of today's observations, separately from the table. Past 20,000 the section shows an error instead of a partial total.
 
+## Review queue
+
+`/review` lists the runs the agent escalated, with what led up to each, and lets a reviewer approve the escalation or correct it.
+
+- **What counts as escalated:** a step named `tool:take_message`, praxis-telefon taking a message for staff (`ESCALATION_STEP` in [`lib/runs/escalation.ts`](lib/runs/escalation.ts)). Its emergency and ask-for-a-human handovers are **not listed**: the agent doesn't record them in its traces.
+- **Evidence:** that step and up to 12 steps before it. Caller and agent text appears only if the agent runs with `TRACING_CAPTURE_CONTENT` on.
+- **Decisions:** saved on the trace as a Langfuse score named `escalation_review` (`approved` or `corrected`), with the correction as its comment and the reviewer and time in its metadata. The reviewer's name is typed in, not verified.
+- A run takes one decision. Two sent at the same moment can both be accepted, and the later one wins. Langfuse ingests scores asynchronously, so a reload right after saving may still show the run as waiting.
+
 ## Data source interface
 
-The page reads runs only through `DataSource`, defined in [`lib/runs/types.ts`](lib/runs/types.ts):
+The pages read and write only through `DataSource`, defined in [`lib/runs/types.ts`](lib/runs/types.ts):
 
 ```ts
 interface DataSource {
   getRuns(limit: number, cursor?: string): Promise<RunsPage>; // { runs, nextCursor }
   getRun(id: string): Promise<RunDetail | null>;              // Run plus steps, or null
   getRunsSince(since: string): Promise<Run[]>;                // all runs active since then
+  getEscalations(): Promise<Escalation[]>;                    // runs for the review queue
+  recordDecision(runId: string, decision: ReviewDecision): Promise<void>;
 }
 ```
 

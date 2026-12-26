@@ -41,6 +41,53 @@ export interface RunsPage {
   nextCursor: string | null;
 }
 
+/** One attempt by the agent to hand a run to staff. */
+export interface EscalationCall {
+  stepId: string;
+  /** ISO 8601 */
+  time: string;
+  /** The hand-off itself errored, so staff may not have been told */
+  failed: boolean;
+  /** Arguments and result; null when the agent didn't send content */
+  input: string | null;
+  output: string | null;
+}
+
+/** Something that happened in the run before it was escalated. */
+export interface ContextLine {
+  stepId: string;
+  /** ISO 8601 */
+  time: string;
+  kind: "caller" | "agent" | "tool" | "other";
+  name: string;
+  /** null when the agent didn't send content */
+  text: string | null;
+  isError: boolean;
+}
+
+export type Verdict = "approved" | "corrected";
+
+export interface ReviewDecision {
+  verdict: Verdict;
+  /** Self-reported: the console has no sign-in */
+  reviewer: string;
+  /** ISO 8601 */
+  decidedAt: string;
+  /** What should have happened; null when approved */
+  correction: string | null;
+}
+
+export interface Escalation {
+  run: Run;
+  /** In start order; at least one */
+  calls: EscalationCall[];
+  /** The steps leading up to the last call, in start order */
+  context: ContextLine[];
+  /** Earlier steps left out of `context` */
+  omittedContextCount: number;
+  decision: ReviewDecision | null;
+}
+
 export interface DataSource {
   getRuns(limit: number, cursor?: string): Promise<RunsPage>;
   getRun(id: string): Promise<RunDetail | null>;
@@ -49,4 +96,15 @@ export interface DataSource {
    * order. Includes runs that started earlier. Never returns a partial list.
    */
   getRunsSince(since: string): Promise<Run[]>;
+  /**
+   * Every run the agent escalated, reviewed or not, newest escalation first.
+   * Never returns a partial list.
+   */
+  getEscalations(): Promise<Escalation[]>;
+  /**
+   * Saves a reviewer's decision on an escalated run. Throws
+   * AlreadyDecidedError if it has one, and NotEscalatedError if the run was
+   * not escalated.
+   */
+  recordDecision(runId: string, decision: ReviewDecision): Promise<void>;
 }

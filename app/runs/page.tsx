@@ -19,7 +19,12 @@ const RUN_LIMIT = 50;
 export default function RunsPage() {
   return (
     <main className="mx-auto w-full max-w-5xl px-6 py-10">
-      <h1 className="mb-6 text-2xl font-semibold tracking-tight">Runs</h1>
+      <div className="mb-6 flex items-baseline justify-between">
+        <h1 className="text-2xl font-semibold tracking-tight">Runs</h1>
+        <Link href="/review" className="text-sm hover:underline">
+          Review queue →
+        </Link>
+      </div>
       <Suspense fallback={<DailySpendSection>Loading spend…</DailySpendSection>}>
         <DailySpend />
       </Suspense>

@@ -16,6 +16,8 @@ export interface TraceObservation {
   model?: string | null;
   usageDetails?: Record<string, number>;
   metadata?: Record<string, unknown>;
+  input?: unknown;
+  output?: unknown;
 }
 
 function stepDuration(o: TraceObservation): number | null {
