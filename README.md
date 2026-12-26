@@ -1,21 +1,31 @@
 # Agent Ops Console
 
-A table of recent agent runs at `/runs`, a step timeline for each at `/runs/[id]`, and a review queue of escalated runs at `/review`, read from Langfuse.
+A table of recent agent runs at `/runs`, a step timeline for each at `/runs/[id]`, and a review queue of escalated runs at `/review`, read from Langfuse or from built-in [demo data](#demo-mode).
 
 ## Setup
 
-Requires Node.js 22.18 or later. Create `.env.local`, which git ignores:
+Requires Node.js 22.18 or later. To try it with made-up data, run `npm install` and `npm run dev` with no Langfuse keys. To show your own runs, create `.env.local`, which git ignores:
 
 ```bash
 LANGFUSE_SECRET_KEY=sk-lf-...
 LANGFUSE_PUBLIC_KEY=pk-lf-...
 LANGFUSE_BASE_URL=https://cloud.langfuse.com  # the URL of your Langfuse region or instance
-DATA_SOURCE=langfuse                          # default if unset
+DATA_SOURCE=langfuse                          # or demo; see Demo mode
 ```
 
-Then run `npm install` and `npm run dev`, and open http://localhost:3000/runs. `npm test` runs the data layer, spend and review tests without calling Langfuse.
+Then run `npm install` and `npm run dev`, and open http://localhost:3000/runs. `npm test` runs the data layer, demo, spend and review tests without calling Langfuse.
 
 The console has no authentication. Anyone who can reach the server can see the runs, and can record review decisions under any name.
+
+## Demo mode
+
+Demo mode is on when `DATA_SOURCE=demo`, or when `DATA_SOURCE` is unset and neither Langfuse key is set. With only one key set, the console uses Langfuse and reports the missing one. A banner on every page says the data is synthetic.
+
+It serves ten made-up calls from [`lib/runs/demo-data.ts`](lib/runs/demo-data.ts) and never calls Langfuse. They include two handovers (`crisis` and `human_request`), one message for staff, one failed run and one costly run that puts `demo-billing` over budget.
+
+- Calls are dated today (UTC), between midnight and the first page load of the day.
+- Demo agents use their own budgets, in the same file, not `budgets.config.ts`.
+- Review decisions are kept in memory and lost when the server restarts.
 
 ## Daily budgets
 
@@ -87,7 +97,7 @@ The console shows every trace in the Langfuse project that its keys belong to. I
 - **Several agents log to one project:** they all appear in the same table. Give each a distinct trace name (or root observation name) in its instrumentation so the Agent column tells them apart.
 - **The agent does not log to Langfuse:** write a class that implements `DataSource`, return it from `getDataSource()` in [`lib/runs/index.ts`](lib/runs/index.ts) for a new `DATA_SOURCE` value, and set that value. The pages need no changes.
 
-Only `langfuse` is implemented today. A synthetic source is planned, and any other `DATA_SOURCE` value raises an error.
+`langfuse` and `demo` are implemented. Any other `DATA_SOURCE` value raises an error.
 
 ---
 

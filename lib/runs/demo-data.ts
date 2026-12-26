@@ -1,0 +1,274 @@
+/**
+ * Synthetic runs for demo mode. Every agent, caller and figure here is made up.
+ * They are built as observations so that they go through the same mapping as
+ * real traces.
+ */
+import type { TraceObservation } from "./mapping.ts";
+
+const RECEPTION = "demo-reception";
+const BILLING = "demo-billing";
+
+/** Demo agents have their own budgets, so budgets.config.ts stays yours. */
+export const demoBudgetsUsd: Record<string, number> = {
+  [RECEPTION]: 0.5,
+  [BILLING]: 0.1,
+};
+
+interface DemoStep {
+  name: string;
+  type: "SPAN" | "GENERATION" | "TOOL";
+  ms: number;
+  /** Silence before the step, e.g. while the caller is thinking */
+  pauseMs: number;
+  cost?: number;
+  model?: string;
+  provider?: string;
+  tokens?: [input: number, output: number];
+  input?: unknown;
+  output?: unknown;
+  reason?: string;
+  error?: boolean;
+}
+
+interface DemoRun {
+  id: string;
+  agent: string;
+  /** When in the day so far the call started, from 0 (midnight) to 1 (now) */
+  at: number;
+  steps: DemoStep[];
+}
+
+const stt = (text: string, ms = 420, pauseMs = 2600): DemoStep => ({
+  name: "stt",
+  type: "SPAN",
+  ms,
+  pauseMs,
+  cost: 0.0009,
+  provider: "demo-stt",
+  output: text,
+});
+
+const llm = (
+  text: string,
+  ms = 780,
+  tokens: [number, number] = [1450, 46],
+  cost = 0.0021,
+): DemoStep => ({
+  name: "llm",
+  type: "GENERATION",
+  ms,
+  pauseMs: 40,
+  cost,
+  model: "demo-llm-small",
+  provider: "demo-llm",
+  tokens,
+  output: text,
+});
+
+const tts = (ms = 310): DemoStep => ({
+  name: "tts",
+  type: "SPAN",
+  ms,
+  pauseMs: 20,
+  cost: 0.0038,
+  provider: "demo-tts",
+});
+
+const tool = (
+  name: string,
+  input: unknown,
+  output: string,
+  ms = 240,
+): DemoStep => ({
+  name: `tool:${name}`,
+  type: "TOOL",
+  ms,
+  pauseMs: 30,
+  input,
+  output,
+});
+
+const handover = (reason: string): DemoStep => ({
+  name: "handover",
+  type: "SPAN",
+  ms: 90,
+  pauseMs: 10,
+  reason,
+});
+
+/** A caller turn and the agent's spoken reply. */
+const turn = (caller: string, agent: string, ms?: number): DemoStep[] => [
+  stt(caller),
+  llm(agent, ms),
+  tts(),
+];
+
+export const demoRuns: DemoRun[] = [
+  {
+    id: "demo-run-booking",
+    agent: RECEPTION,
+    at: 0.08,
+    steps: [
+      ...turn("Hi, I'd like to book a check-up.", "Of course. Which day suits you?"),
+      stt("Next Tuesday morning, if possible."),
+      tool("find_slots", { day: "Tuesday", part: "morning" }, "09:20, 11:00", 380),
+      llm("I have 9:20 or 11. Which would you like?", 690),
+      tts(),
+      stt("9:20 please."),
+      tool("book_appointment", { slot: "Tuesday 09:20" }, "Booked", 520),
+      llm("Done. See you Tuesday at 9:20.", 610),
+      tts(),
+    ],
+  },
+  {
+    id: "demo-run-opening-hours",
+    agent: RECEPTION,
+    at: 0.17,
+    steps: turn("Are you open on Friday afternoon?", "Yes, until 4 pm on Fridays.", 540),
+  },
+  {
+    id: "demo-run-take-message",
+    agent: RECEPTION,
+    at: 0.29,
+    steps: [
+      ...turn("Can someone call me about my repeat prescription?", "I can take a message. What name should I put?"),
+      stt("Alex Example."),
+      tool(
+        "take_message",
+        { name: "Alex Example", message: "Call back about a repeat prescription" },
+        "Message saved for staff",
+        310,
+      ),
+      llm("I've passed that on. Someone will call you back.", 720),
+      tts(),
+    ],
+  },
+  {
+    id: "demo-run-reschedule",
+    agent: RECEPTION,
+    at: 0.38,
+    steps: [
+      ...turn("I need to move my appointment.", "Sure. What would you like to move it to?"),
+      stt("Thursday afternoon."),
+      tool("find_slots", { day: "Thursday", part: "afternoon" }, "14:40", 410),
+      llm("14:40 is free on Thursday. Shall I move it?", 830),
+      tts(),
+      stt("Yes please."),
+      tool("move_appointment", { to: "Thursday 14:40" }, "Moved", 460),
+      llm("Moved. You're booked for Thursday at 14:40.", 650),
+      tts(),
+    ],
+  },
+  {
+    id: "demo-run-handover-human",
+    agent: RECEPTION,
+    at: 0.49,
+    steps: [
+      ...turn("I have a question about a referral letter.", "I can help with that. What would you like to know?"),
+      stt("Actually, can I just speak to a person?"),
+      handover("human_request"),
+      llm("Of course, I'm putting you through now.", 560),
+      tts(),
+    ],
+  },
+  {
+    id: "demo-run-invoice",
+    agent: BILLING,
+    at: 0.57,
+    steps: [
+      ...turn("What is this charge on my invoice?", "Let me look that up."),
+      tool("lookup_invoice", { invoice: "DEMO-1042" }, "One consultation fee", 640),
+      llm("It's the fee for one consultation.", 900, [2900, 61], 0.004),
+      tts(),
+    ],
+  },
+  {
+    id: "demo-run-failed",
+    agent: RECEPTION,
+    at: 0.66,
+    steps: [
+      ...turn("I'd like to cancel tomorrow's appointment.", "One moment while I find it."),
+      {
+        ...tool("cancel_appointment", { day: "tomorrow" }, "Calendar service timed out", 5000),
+        error: true,
+      },
+    ],
+  },
+  {
+    // Long history re-sent to a large model: takes demo-billing over budget.
+    id: "demo-run-over-budget",
+    agent: BILLING,
+    at: 0.74,
+    steps: [
+      stt("I want to go through every invoice from this year.", 610),
+      tool("lookup_invoice", { year: "all" }, "38 invoices", 2100),
+      llm("I found 38 invoices. Let's start with January.", 4200, [41000, 900], 0.062),
+      tts(640),
+      stt("Can you compare them all with what I paid?"),
+      tool("lookup_payments", { year: "all" }, "36 payments", 1900),
+      llm("Two invoices have no matching payment.", 5100, [58000, 1200], 0.089),
+      tts(580),
+    ],
+  },
+  {
+    id: "demo-run-handover-crisis",
+    agent: RECEPTION,
+    at: 0.83,
+    steps: [
+      stt("My chest really hurts and I can't breathe properly.", 450),
+      handover("crisis"),
+      llm("Please call emergency services now. I'm also connecting you to staff.", 480),
+      tts(),
+    ],
+  },
+  {
+    id: "demo-run-directions",
+    agent: RECEPTION,
+    at: 0.93,
+    steps: turn("Is there parking at the practice?", "Yes, behind the building.", 590),
+  },
+];
+
+/** The observations of one demo call that started at `start` (epoch ms). */
+export function demoTrace(run: DemoRun, start: number): TraceObservation[] {
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const rootId = `${run.id}-root`;
+  let clock = start;
+
+  const steps = run.steps.map((step, i): TraceObservation => {
+    const begin = clock + step.pauseMs;
+    clock = begin + step.ms;
+    return {
+      id: `${run.id}-step-${i + 1}`,
+      traceId: run.id,
+      parentObservationId: rootId,
+      type: step.type,
+      name: step.name,
+      level: step.error ? "ERROR" : "DEFAULT",
+      startTime: iso(begin),
+      endTime: iso(clock),
+      totalCost: step.cost ?? null,
+      model: step.model ?? null,
+      usageDetails: step.tokens && {
+        input: step.tokens[0],
+        output: step.tokens[1],
+      },
+      metadata: { provider: step.provider, reason: step.reason },
+      input: step.input,
+      output: step.output,
+    };
+  });
+
+  const root: TraceObservation = {
+    id: rootId,
+    traceId: run.id,
+    parentObservationId: null,
+    type: "SPAN",
+    name: run.agent,
+    traceName: run.agent,
+    level: "DEFAULT",
+    startTime: iso(start),
+    endTime: iso(clock),
+  };
+  return [root, ...steps];
+}

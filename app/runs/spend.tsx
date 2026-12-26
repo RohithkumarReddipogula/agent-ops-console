@@ -1,6 +1,5 @@
 import { connection } from "next/server";
-import { dailyBudgetsUsd } from "@/budgets.config";
-import { getDataSource } from "@/lib/runs";
+import { getDailyBudgets, getDataSource } from "@/lib/runs";
 import { budgetRows, utcDay, type BudgetRow } from "@/lib/spend/daily-spend";
 import { formatCost } from "./format";
 
@@ -29,7 +28,7 @@ export async function DailySpend() {
   let rows: BudgetRow[];
   try {
     const runs = await getDataSource().getRunsSince(`${day}T00:00:00.000Z`);
-    rows = budgetRows(runs, dailyBudgetsUsd, day);
+    rows = budgetRows(runs, getDailyBudgets(), day);
   } catch (error) {
     // Keep the runs table usable, and never show a partial total.
     console.error("Could not compute daily spend", error);
