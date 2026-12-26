@@ -6,6 +6,7 @@ export interface ObservationsQuery {
   limit: number;
   cursor?: string;
   traceId?: string;
+  fromStartTime?: string;
   toStartTime?: string;
   filter?: string;
 }
@@ -109,8 +110,24 @@ export class LangfuseDataSource implements DataSource {
     return observations.length ? toRunDetail(id, observations) : null;
   }
 
+  async getRunsSince(since: string): Promise<Run[]> {
+    const recent = await this.getAll({ fromStartTime: since });
+    const ids = [...new Set(recent.flatMap((o) => o.traceId ?? []))];
+    const runs: Run[] = [];
+    // Refetch whole traces: some may have started before `since`.
+    for (let i = 0; i < ids.length; i += MAX_RUNS) {
+      const filter = traceIdFilter(ids.slice(i, i + MAX_RUNS));
+      const byTrace = Map.groupBy(
+        await this.getAll({ filter }),
+        (o) => o.traceId!,
+      );
+      for (const [id, group] of byTrace) runs.push(toRun(id, group));
+    }
+    return runs;
+  }
+
   private async getAll(
-    query: Pick<ObservationsQuery, "traceId" | "filter">,
+    query: Pick<ObservationsQuery, "traceId" | "filter" | "fromStartTime">,
   ): Promise<TraceObservation[]> {
     const all: TraceObservation[] = [];
     let cursor: string | undefined;
@@ -125,9 +142,9 @@ export class LangfuseDataSource implements DataSource {
       if (!page.meta.cursor) return all;
       cursor = page.meta.cursor;
     }
-    // Partial traces would show wrong cost, duration and step counts.
+    // Partial results would show wrong cost, duration and step counts.
     throw new Error(
-      `More than ${MAX_PAGES * PAGE_SIZE} observations; request fewer runs`,
+      `More than ${MAX_PAGES * PAGE_SIZE} observations in one query`,
     );
   }
 }

@@ -13,9 +13,17 @@ LANGFUSE_BASE_URL=https://cloud.langfuse.com  # the URL of your Langfuse region 
 DATA_SOURCE=langfuse                          # default if unset
 ```
 
-Then run `npm install` and `npm run dev`, and open http://localhost:3000/runs. `npm test` runs the data layer tests without calling Langfuse.
+Then run `npm install` and `npm run dev`, and open http://localhost:3000/runs. `npm test` runs the data layer and spend tests without calling Langfuse.
 
 The page has no authentication. Anyone who can reach the server can see the runs.
+
+## Daily budgets
+
+Set a budget per agent, in USD, in [`budgets.config.ts`](budgets.config.ts). Keys are agent names as shown in the Agent column. The runs page shows today's spend against each budget and flags an agent once it has spent more than its budget. Agents that ran today without a budget are listed too.
+
+- Days are UTC, and a run's whole cost counts on the day it started.
+- Runs that report no cost add nothing; the page says how many there are.
+- Every page load reads all of today's observations, separately from the table. Past 20,000 the section shows an error instead of a partial total.
 
 ## Data source interface
 
@@ -25,6 +33,7 @@ The page reads runs only through `DataSource`, defined in [`lib/runs/types.ts`](
 interface DataSource {
   getRuns(limit: number, cursor?: string): Promise<RunsPage>; // { runs, nextCursor }
   getRun(id: string): Promise<RunDetail | null>;              // Run plus steps, or null
+  getRunsSince(since: string): Promise<Run[]>;                // all runs active since then
 }
 ```
 
@@ -62,7 +71,7 @@ The console shows every trace in the Langfuse project that its keys belong to. I
 
 - **The agent logs to another Langfuse project:** put that project's keys and base URL in `.env.local`, then restart the server.
 - **Several agents log to one project:** they all appear in the same table. Give each a distinct trace name in its instrumentation so the Agent column tells them apart.
-- **The agent does not log to Langfuse:** write a class that implements `DataSource`, return it from `getDataSource()` in [`lib/runs/index.ts`](lib/runs/index.ts) for a new `DATA_SOURCE` value, and set that value. The page needs no changes.
+- **The agent does not log to Langfuse:** write a class that implements `DataSource`, return it from `getDataSource()` in [`lib/runs/index.ts`](lib/runs/index.ts) for a new `DATA_SOURCE` value, and set that value. The pages need no changes.
 
 Only `langfuse` is implemented today. A synthetic source is planned, and any other `DATA_SOURCE` value raises an error.
 

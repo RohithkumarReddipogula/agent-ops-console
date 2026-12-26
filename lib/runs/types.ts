@@ -44,4 +44,9 @@ export interface RunsPage {
 export interface DataSource {
   getRuns(limit: number, cursor?: string): Promise<RunsPage>;
   getRun(id: string): Promise<RunDetail | null>;
+  /**
+   * Every run with activity at or after `since` (ISO 8601), in no particular
+   * order. Includes runs that started earlier. Never returns a partial list.
+   */
+  getRunsSince(since: string): Promise<Run[]>;
 }

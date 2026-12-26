@@ -83,6 +83,7 @@ function fakeApi(all: TraceObservation[]) {
       const matching = all
         .filter((o) => !ids || ids.includes(o.traceId!))
         .filter((o) => !query.traceId || o.traceId === query.traceId)
+        .filter((o) => !query.fromStartTime || o.startTime >= query.fromStartTime)
         .filter((o) => !query.toStartTime || o.startTime < query.toStartTime)
         .sort((a, b) => b.startTime.localeCompare(a.startTime));
       const from = Number(query.cursor ?? 0);
@@ -213,4 +214,27 @@ test("getRun returns the run with its steps", async () => {
   const run = await source.getRun("t1");
   assert.equal(run?.agentName, "support-agent");
   assert.deepEqual(run?.steps.map((s) => s.id), ["gen"]);
+});
+
+test("getRunsSince returns whole runs for every trace active since then", async () => {
+  const source = new LangfuseDataSource(
+    fakeApi([
+      at("old", 1),
+      at("spanning", 2),
+      at("spanning", 6),
+      at("new-a", 5),
+      at("new-b", 7),
+      at("new-b", 8),
+    ]),
+  );
+  const runs = await source.getRunsSince("2026-01-01T00:00:05.000Z");
+  assert.deepEqual(
+    runs.map((r) => [r.id, r.startTime.slice(17, 19), r.stepCount]).sort(),
+    [
+      ["new-a", "05", 1],
+      ["new-b", "07", 2],
+      // Started before the cutoff, so its true start must be reported.
+      ["spanning", "02", 2],
+    ],
+  );
 });

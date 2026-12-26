@@ -9,6 +9,7 @@ import {
   formatStartTime,
   statusColor,
 } from "./format";
+import { DailySpend, DailySpendSection } from "./spend";
 import { RunsTable, TableMessage } from "./table";
 
 export const metadata: Metadata = { title: "Runs" };
@@ -19,6 +20,9 @@ export default function RunsPage() {
   return (
     <main className="mx-auto w-full max-w-5xl px-6 py-10">
       <h1 className="mb-6 text-2xl font-semibold tracking-tight">Runs</h1>
+      <Suspense fallback={<DailySpendSection>Loading spend…</DailySpendSection>}>
+        <DailySpend />
+      </Suspense>
       <Suspense
         fallback={
           <RunsTable>
