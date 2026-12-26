@@ -121,11 +121,16 @@ export function toRun(id: string, observations: TraceObservation[]): Run {
     typeof o.totalCost === "number" ? [o.totalCost] : [],
   );
 
+  // The root's own trace name comes first: a nested step can set a different
+  // one. Other observations' trace names are the last resort.
+  const root = roots.length === 1 ? roots[0] : undefined;
+
   return {
     id,
     // Never a step's name: without a root or trace name the agent is unknown.
     agentName:
-      (roots.length === 1 && roots[0].name) ||
+      root?.traceName ||
+      root?.name ||
       sorted.find((o) => o.traceName)?.traceName ||
       "(unnamed)",
     startTime: first.startTime,

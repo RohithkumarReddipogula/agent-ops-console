@@ -3,5 +3,5 @@
  * Keys must match the Agent column on the runs page exactly.
  */
 export const dailyBudgetsUsd: Record<string, number> = {
-  call: 1,
+  "praxis-telefon": 1,
 };
